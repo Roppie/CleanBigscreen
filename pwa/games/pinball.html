@@ -906,13 +906,15 @@ function drawRollovers() {
       ctx.beginPath(); ctx.arc(r.x, r.y, 34, 0, Math.PI * 2); ctx.fill();
     }
     const g = ctx.createLinearGradient(r.x - 16, r.y - 6, r.x + 16, r.y + 6);
-    g.addColorStop(0, r.lit ? "#fff6d8" : "rgba(90,70,110,.55)");
-    g.addColorStop(1, r.lit ? "#ffbe4d" : "rgba(50,32,70,.55)");
+    g.addColorStop(0, r.lit ? "#fff6d8" : "#5b3f80");
+    g.addColorStop(1, r.lit ? "#ffbe4d" : "#2c1c46");
     ctx.fillStyle = g;
-    roundRect(r.x - 17, r.y - 6, 34, 12, 6); ctx.fill();
-    ctx.strokeStyle = r.lit ? "rgba(255,240,200,.9)" : "rgba(200,170,230,.35)";
-    ctx.lineWidth = 1.4;
-    roundRect(r.x - 17, r.y - 6, 34, 12, 6); ctx.stroke();
+    roundRect(r.x - 19, r.y - 8, 38, 16, 8); ctx.fill();
+    ctx.strokeStyle = r.lit ? "rgba(255,240,200,.95)" : "rgba(180,150,230,.55)";
+    ctx.lineWidth = 1.5;
+    roundRect(r.x - 19, r.y - 8, 38, 16, 8); ctx.stroke();
+    ctx.fillStyle = r.lit ? "rgba(255,255,255,.85)" : "rgba(190,160,240,.35)";
+    ctx.beginPath(); ctx.arc(r.x, r.y, 3.2, 0, Math.PI * 2); ctx.fill();
     ctx.restore();
   }
 
