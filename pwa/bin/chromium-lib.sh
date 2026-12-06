@@ -59,3 +59,32 @@ cbs_root() {
     fi
     printf '%s' "$HOME/.local/share/cleanbigscreen"
 }
+
+# Taal van de KDE-sessie als BCP-47-tag (nl-NL, en-GB, …). Leeg/C/POSIX wordt
+# Engels, want dat is de standaardtaal van CleanBigscreen.
+cbs_lang_tag() {
+    local tag="${LANGUAGE:-${LC_ALL:-${LANG:-}}}"
+    tag="${tag%%:*}"        # LANGUAGE="nl_NL:nl" -> nl_NL
+    case "$tag" in
+        ""|C|POSIX|C.UTF-8|c.utf8) tag="en" ;;
+    esac
+    tag="${tag%%.*}"        # .utf8 eraf
+    tag="${tag%%@*}"        # @euro eraf
+    tag="${tag//_/-}"       # nl_NL -> nl-NL
+    [ -n "$tag" ] || tag="en"
+    printf '%s' "$tag"
+}
+
+# Chromium bewaart zijn taal in het profiel: een webapp blijft dus in de oude
+# taal staan nadat je KDE van Nederlands naar Engels (of omgekeerd) zet. Daarom
+# geven we de taal altijd expliciet mee.
+cbs_chromium_lang_flag() {
+    printf -- '--lang=%s' "$(cbs_lang_tag)"
+}
+
+# Geen "wil je deze pagina vertalen?"-bubbel boven een tv-app. Die verschijnt
+# zodra de browsertaal afwijkt van de paginataal, en op een tv wil je daar niet
+# met een afstandsbediening doorheen moeten.
+cbs_chromium_ui_flags() {
+    printf '%s' "--disable-features=Translate,TranslateUI"
+}

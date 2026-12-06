@@ -224,7 +224,10 @@ const STATIONS = /*CBS_STATIONS*/ STATIONS_FALLBACK;
 /* ------------------------------------------------------------------ teksten */
 // De speler volgt de taal van de browser/het systeem; onbekende talen krijgen
 // Engels. Een nieuwe taal toevoegen = één object in dit blok.
-const LANG = (navigator.language || "en").toLowerCase().slice(0, 2);
+// ?lang=… komt van radio-open (de taal van de KDE-sessie); in een gewone
+// browser valt de pagina terug op navigator.language.
+const URL_LANG = new URLSearchParams(location.search).get("lang") || "";
+const LANG = (URL_LANG || navigator.language || "en").toLowerCase().split(/[-_]/)[0];
 const TEXT = {
   en: {
     hint: "\u2190 \u2192 station &nbsp;\u00b7&nbsp; \u2191 \u2193 volume &nbsp;\u00b7&nbsp; v visualisation (1-6) &nbsp;\u00b7&nbsp; esc to close",

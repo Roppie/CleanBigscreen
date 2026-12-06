@@ -107,6 +107,8 @@ PW_FLAG="--password-store=basic"
 MEM_FLAGS="--renderer-process-limit=3 --process-per-site"
 # Op ARM: VAAPI/V4L2-flags; op x86_64 leeg (zie chromium-lib.sh).
 ARCH_FLAGS="$(cbs_chromium_arch_flags) $(cbs_chromium_extra_flags)"
+LANG_FLAG="$(cbs_chromium_lang_flag)"
+UI_FLAGS="$(cbs_chromium_ui_flags)"
 
 # --- YouTube: altijd de tv-webapp (geen VacuumTube meer) -------------------
 case "$host" in
@@ -148,6 +150,8 @@ case "$host" in
             $PW_FLAG \
             $MEM_FLAGS \
             $ARCH_FLAGS \
+        $LANG_FLAG \
+        $UI_FLAGS \
             --start-fullscreen \
             $PLATFORM_FLAG \
             --class="webapp-youtube-tv" \
@@ -164,6 +168,8 @@ exec "$CHROME" \
     $PW_FLAG \
     $MEM_FLAGS \
     $ARCH_FLAGS \
+    $LANG_FLAG \
+    $UI_FLAGS \
     --start-fullscreen \
     $PLATFORM_FLAG \
     --class="webapp-$(printf '%s' "$host" | tr '.' '-')" \

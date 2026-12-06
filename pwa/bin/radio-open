@@ -13,13 +13,17 @@ STATION="${1:-radio1}"
 CHROME="$(cbs_chromium_binary || true)"
 [ -n "$CHROME" ] || { echo "radio-open: geen Chromium gevonden" >&2; exit 3; }
 ARCH_FLAGS="$(cbs_chromium_arch_flags) $(cbs_chromium_extra_flags)"
+LANG_FLAG="$(cbs_chromium_lang_flag)"
+UI_FLAGS="$(cbs_chromium_ui_flags)"
 PROFILE="$HOME/.local/share/webapps/radio"
 ROOT="$(cbs_root)"
 # install.sh genereert een versie waarin de zenderlijst uit config/radio.json
 # komt; val terug op de statische pagina als die er (nog) niet is.
 PAGE="$ROOT/pwa/html/radio-player.generated.html"
 [ -f "$PAGE" ] || PAGE="$ROOT/pwa/html/radio-player.html"
-PLAYER="file://$PAGE#$STATION"
+# De taal gaat mee in de URL: navigator.language alleen is niet genoeg,
+# want Chromium onthoudt de taal van het profiel.
+PLAYER="file://$PAGE?lang=$(cbs_lang_tag)#$STATION"
 
 # Welke zender speelt er? nowplaying.py leest dit en haalt de titel/artiest op.
 STATE="$HOME/.local/share/verderkijken/nowplaying.state"
@@ -44,5 +48,7 @@ exec "$CHROME" \
     --ozone-platform=wayland \
     --start-fullscreen \
     $ARCH_FLAGS \
+    $LANG_FLAG \
+    $UI_FLAGS \
     --class=webapp-radio --name=webapp-radio \
     --app="$PLAYER"
