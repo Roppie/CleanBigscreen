@@ -4,13 +4,13 @@
 #
 # Fedora/Nobara levert /usr/lib64/chromium-browser/chromium-browser.sh,
 # Debian/Raspberry Pi OS levert /usr/bin/chromium (of chromium-browser).
-# Zet TVBOX_CHROMIUM in je omgeving om een andere binary te force-eren.
+# Zet CBS_CHROMIUM in je omgeving om een andere binary te force-eren.
 #
 # SPDX-License-Identifier: MIT
 
-tvbox_chromium_binary() {
+cbs_chromium_binary() {
     local candidate
-    for candidate in "${TVBOX_CHROMIUM:-}" \
+    for candidate in "${CBS_CHROMIUM:-}" \
                      /usr/lib64/chromium-browser/chromium-browser.sh \
                      /usr/bin/chromium-browser \
                      /usr/bin/chromium \
@@ -26,7 +26,7 @@ tvbox_chromium_binary() {
 # Widevine-CDM van Google voor deze build, dus daar is hardware-decoding via
 # V4L2/VAAPI de enige manier om 1080p vlot te trekken. Op x86_64 verandert er
 # niets: daar draait de snelle standaardconfiguratie.
-tvbox_chromium_arch_flags() {
+cbs_chromium_arch_flags() {
     case "$(uname -m)" in
         aarch64|arm64)
             printf '%s' "--enable-features=VaapiVideoDecodeLinuxGL,VaapiVideoDecoder --use-gl=egl"
@@ -35,4 +35,27 @@ tvbox_chromium_arch_flags() {
             printf '%s' ""
             ;;
     esac
+}
+
+# Extra flags uit settings.json (veld extra_chromium_flags), via
+# ~/.config/environment.d/50-cleanbigscreen.conf of gewoon in je omgeving.
+cbs_chromium_extra_flags() {
+    printf '%s' "${CBS_CHROMIUM_FLAGS:-}"
+}
+
+# Waar staat de checkout? $CBS_ROOT wint; anders leiden we het af uit de plek
+# van dit script (pwa/bin/…) zodat een repo die niet in ~/.local/share/
+# cleanbigscreen staat ook werkt; anders de standaardlocatie.
+cbs_root() {
+    if [ -n "${CBS_ROOT:-}" ]; then
+        printf '%s' "$CBS_ROOT"
+        return 0
+    fi
+    local here
+    here="$(dirname "$(readlink -f "$0")")"
+    if [ -d "$here/../../config" ]; then
+        (cd "$here/../.." && pwd)
+        return 0
+    fi
+    printf '%s' "$HOME/.local/share/cleanbigscreen"
 }

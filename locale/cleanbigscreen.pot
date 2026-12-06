@@ -1,0 +1,32 @@
+# Extract met: xgettext --language=JavaScript --keyword=i18nd:2 --from-code=UTF-8 \
+#   -o locale/cleanbigscreen.pot $(git ls-files '*.qml')
+msgid ""
+msgstr ""
+"Project-Id-Version: CleanBigscreen\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "Live TV"
+msgstr ""
+
+msgid "Local streaming"
+msgstr ""
+
+msgid "Free streaming"
+msgstr ""
+
+msgid "New"
+msgstr ""
+
+msgid "Continue watching"
+msgstr ""
+
+msgid "Nothing to continue yet"
+msgstr ""
+
+msgid "Radio"
+msgstr ""
+
+msgid "Search…"
+msgstr ""

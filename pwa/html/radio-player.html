@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="nl">
+<html lang="en">
 <head>
 <meta charset="utf-8" />
 <title>Radio</title>
@@ -162,7 +162,7 @@
 <header>
   <div class="brand">RADIO</div>
   <div class="right">
-    <button id="vizname" title="Volgende visualisatie (v)">Alchemy</button>
+    <button id="vizname" data-i18n-title="visualisation" title="Next visualisation (v)">Alchemy</button>
     <div class="clock" id="clock">--:--</div>
   </div>
 </header>
@@ -175,8 +175,8 @@
 
 <footer>
   <div class="controls">
-    <button class="btn" id="prev" title="Vorige zender">&#9664;&#9664;</button>
-    <button class="btn" id="next" title="Volgende zender">&#9654;&#9654;</button>
+    <button class="btn" id="prev" data-i18n-title="previous" title="Previous station">&#9664;&#9664;</button>
+    <button class="btn" id="next" data-i18n-title="next" title="Next station">&#9654;&#9654;</button>
     <div class="vol">
       <span id="volicon" class="vicon">
         <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -193,7 +193,7 @@
     <div class="counter" id="counter"></div>
   </div>
   <div class="pills" id="pills"></div>
-  <div class="hint">&#8592; &#8594; zender &nbsp;&middot;&nbsp; &#8593; &#8595; volume &nbsp;&middot;&nbsp; v visualisatie (1-6) &nbsp;&middot;&nbsp; esc sluiten</div>
+  <div class="hint" id="hint"></div>
 </footer>
 
 <script>
@@ -219,7 +219,33 @@ const STATIONS_FALLBACK = [
 // install.sh vervangt de volgende regel door de inhoud van config/radio.json,
 // zodat de zenderlijst op één plek staat. Zonder installatie werkt deze
 // fallback gewoon.
-const STATIONS = /*TVBOX_STATIONS*/ STATIONS_FALLBACK;
+const STATIONS = /*CBS_STATIONS*/ STATIONS_FALLBACK;
+
+/* ------------------------------------------------------------------ teksten */
+// De speler volgt de taal van de browser/het systeem; onbekende talen krijgen
+// Engels. Een nieuwe taal toevoegen = één object in dit blok.
+const LANG = (navigator.language || "en").toLowerCase().slice(0, 2);
+const TEXT = {
+  en: {
+    hint: "\u2190 \u2192 station &nbsp;\u00b7&nbsp; \u2191 \u2193 volume &nbsp;\u00b7&nbsp; v visualisation (1-6) &nbsp;\u00b7&nbsp; esc to close",
+    visualisation: "Next visualisation (v)",
+    previous: "Previous station",
+    next: "Next station"
+  },
+  nl: {
+    hint: "\u2190 \u2192 zender &nbsp;\u00b7&nbsp; \u2191 \u2193 volume &nbsp;\u00b7&nbsp; v visualisatie (1-6) &nbsp;\u00b7&nbsp; esc sluiten",
+    visualisation: "Volgende visualisatie (v)",
+    previous: "Vorige zender",
+    next: "Volgende zender"
+  }
+};
+const T = TEXT[LANG] || TEXT.en;
+document.documentElement.lang = TEXT[LANG] ? LANG : "en";
+document.getElementById("hint").innerHTML = T.hint;
+document.querySelectorAll("[data-i18n-title]").forEach(function (el) {
+  const key = el.getAttribute("data-i18n-title");
+  if (T[key]) el.title = T[key];
+});
 
 /* ------------------------------------------------------------------- state */
 const $ = (id) => document.getElementById(id);

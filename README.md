@@ -1,245 +1,271 @@
-# tvbox — Plasma Bigscreen als tv-box
+# CleanBigscreen
 
-Een complete, schone tv-box op basis van **KDE Plasma Bigscreen**: live-tv,
-radio, en gratis streamingdiensten als apps op je tv, bediend met een
-afstandsbediening. Werkt op een **x86_64**-machine (oude laptop, mini-pc, NUC)
-en op **ARM64** (Raspberry Pi 4/5).
+**Plasma Bigscreen as a living-room TV box.** One `install.sh` turns a fresh
+Fedora KDE / Nobara / Raspberry Pi OS install into a couch-friendly media
+centre: continue-watching row, Flemish/Dutch live TV, radio with a full-screen
+player, and streaming services as Chromium web apps.
 
-Deze repo is de opvolger van een handmatig opgebouwde setup: alles wat daar in
-`~/.local`, `~/.config` en losse scripts stond, zit hier bij elkaar en wordt
-door één script geïnstalleerd. Zenders en radiostations staan in **JSON**, dus
-forken voor je eigen land is een kwestie van `config/*.json` aanpassen.
+Works on **x86_64** (old laptops, mini-PCs) and **ARM64** (Raspberry Pi 4/5).
 
----
+> Nederlands: dit is de repo van mijn eigen tv-box. Alles wat persoonlijk is
+> (browserprofielen, cookies, logins, wifi, tokens) blijft buiten de repo; zie
+> [Privacy](#privacy). Wil je je eigen zenders? Zie
+> [Je eigen zenders en tegels](#je-eigen-zenders-en-tegels).
 
-## Snel starten
+![Homescreen met Verder kijken](docs/screenshots/01-home-en.jpg)
 
-Op een **verse Fedora KDE / Nobara** of **Raspberry Pi OS (64-bit, desktop)**:
+| | |
+|---|---|
+| ![Lokale streaming](docs/screenshots/08-local-streaming-en.jpg) | ![Gratis streaming](docs/screenshots/02-streaming-en.jpg) |
+| ![Live tv](docs/screenshots/03-live-tv-en.jpg) | ![Radio](docs/screenshots/07-radio-overlay-nl.jpg) |
 
-```bash
-git clone https://github.com/<jouw-gebruikersnaam>/tvbox.git ~/tvbox && ~/tvbox/install.sh
-```
+![Radiospeler](docs/screenshots/04-radio-player.jpg)
 
-Daarna één keer opnieuw inloggen (of `systemctl --user restart plasma-plasmashell.service`)
-en klaar. Het script:
-
-* detecteert je distro (`dnf` of `apt`) en architectuur (`x86_64` / `aarch64`);
-* installeert `plasma-bigscreen`, `plasma-remotecontrollers`, `git`, Chromium en
-  de Widevine-CDM (voor zover jouw distro die levert);
-* kloont de repo naar `~/.local/share/tvbox` en legt **symlinks** aan voor de
-  scripts, de plasmoid, de configs, de iconen en de `.desktop`-launchers;
-* schakelt de systemd-timers in (lijsten verversen + automatische updates);
-* laat je browserprofiel, logins en `~/.config/chromium` volledig met rust.
-
-Opties:
-
-```bash
-./install.sh --dry-run        # laten zien wat er gebeurt, niets wijzigen
-./install.sh --no-packages    # alleen de gebruikersbestanden, geen sudo
-./install.sh --update         # na een git pull: symlinks/configs hergenereren
-./uninstall.sh                # alles terugdraaien (back-ups worden teruggezet)
-./uninstall.sh --purge        # idem + de repo en gegenereerde bestanden wissen
-```
-
----
+*Screenshots van de echte box. De "Verder kijken"-rij is geblurd (kijklijst is
+persoonlijk); de rest is echt.*
 
 ## Wat je krijgt
 
 | Onderdeel | Wat het doet |
 |---|---|
-| **Live tv** | Zenderkiezer met o.a. VRT 1/CANVAS/Ketnet, VTM 1-4, Play, WTV, PBS, Plex live, RTBF Auvio, wedotv, NASA+, Nick Jr. en Cartoon Network (de laatste twee via de YouTube-livestream van de zender) |
-| **Radio** | 16 zenders via rechtstreekse streams in een eigen kiosk-speler (`radio-player.html`), met titel/artiest in de bovenbalk |
-| **Verder kijken / Nieuw** | Rijen op het startscherm die uit je Chromium-geschiedenis, TVmaze, Stremio en acht streamingdiensten putten |
-| **Lokale streaming** | VRT MAX, VTM GO, Play, WTV, RTBF Auvio als tegel |
+| **Verder kijken / Nieuw** | Rijen met hervatbare films/afleveringen uit VRT MAX, VTM GO, Play, WTV, Plex … (`verderkijken-json`, `nieuw-json`) |
+| **Lokale streaming** | Tegels voor VRT MAX, VTM GO, Play, WTV, RTBF Auvio (eigen `.desktop`-launchers) |
 | **Gratis streaming** | Plex, ARTE, wedotv, NASA+, Internet Archive, Filmzie, Rakuten Viki, Nick Jr., Cartoon Network |
-| **Eén tv-app tegelijk** | `tvapp-close-others` sluit het vorige appvenster voor een nieuwe start; radio blijft doorspelen |
+| **Live tv** | Zenderkiezer met 19 zenders uit `config/channels.json` (VRT, VTM, Sporza, …) |
+| **Radio** | 16 zenders uit `config/radio.json`, met full-screen player en 6 visualisaties |
+| **Zoeken** | Plasma's eigen zoekoverlay (apps + webresultaten) |
+| **Afstandsbediening** | Pijltjes/Enter/Back werken; `plasma-remotecontrollers` optioneel |
+| **Automatisch updaten** | `cleanbigscreen-update.timer`: 2 min na boot en daarna elke 6 uur `git pull` |
 
-Alles is een webapp in Chromium (app-venster, volledig scherm) met één gedeeld
-profiel, dus je logins blijven bewaard en er is geen aparte app per dienst nodig.
+De QML is een **user override** van `org.kde.bigscreen.homescreen`: je systeem
+blijft stock Plasma Bigscreen, alleen de homescreen-plasmoid wordt vervangen.
+Alles wat CleanBigscreen aanraakt staat in je eigen `$HOME`; er gaat niets naar
+`/etc` (behalve de pakketten die je distro installeert).
 
-`plasma-remotecontrollers` (koppeling met een fysieke afstandsbediening) zit op
-Fedora niet in de standaardrepo's; het script probeert het pakket te installeren
-en gaat verder als dat niet lukt — de tv-box werkt ook met een gewone
-toetsenbord/muismodel-afstandsbediening of HDMI-CEC.
+## Installeren
 
----
-
-## Mappenstructuur
-
-```
-tvbox/
-├── install.sh              # installatie op x86_64 + ARM64 (dnf/apt)
-├── uninstall.sh            # terugdraaien, inclusief back-ups
-├── config/                 # ← hier pas je zenders aan (JSON)
-│   ├── channels.json       # live-tv-zenders
-│   ├── radio.json          # radiostations + stream-URL's
-│   ├── tiles.json          # tegels op het startscherm (2 rijen)
-│   └── settings.json       # prioriteit Vlaamse zenders, limieten, flags
-├── pwa/
-│   ├── bin/                # webapp-open, tvapp-*, radio-open, *-json, tvbox-json
-│   ├── html/radio-player.html
-│   └── plasmoid/           # de QML-widgets (homescreen-override + losse widget)
-├── desktop-files/          # *.desktop.in sjablonen (worden gerenderd)
-├── systemd/                # tvbox-update, verderkijken-refresh, radio-nowplaying, dvd-play
-├── icons/                  # zender-/dienstlogo's
-└── docs/STATUS.md          # technische geschiedenis en ontwerpkeuzes
-```
-
-Na installatie:
-
-```
-~/.local/share/tvbox            ← de git-checkout (hier pulled de updater)
-~/.local/bin/<scripts>          → symlink naar pwa/bin
-~/.config/tvbox/                → symlink naar config/
-~/.local/share/plasma/plasmoids/org.kde.bigscreen.homescreen → symlink naar pwa/plasmoid/…
-~/.local/share/tvbox/generated/ ← gerenderde .desktop-bestanden en 256/128-iconen
-```
-
-Let op: `~/.config/chromium` (profiel, cookies, logins), `~/.cache/verderkijken`
-(lijstencache) en `~/.local/share/verderkijken` (state) horen **niet** in de
-repo en staan in `.gitignore`.
-
----
-
-## Forken: je eigen zenders
-
-1. Fork de repo en clone je fork.
-2. Pas de JSON aan (reload met `systemctl --user restart plasma-plasmashell.service`,
-   of `systemctl --user start verderkijken-refresh.timer` voor de lijsten):
-
-### `config/channels.json` — live-tv
-
-```json
-[
-  { "name": "NPO 1", "sub": "NPO Start", "color": "#e30613", "url": "https://npo.nl/live/npo-1" }
-]
-```
-
-* `name` / `sub`: grote en kleine regel op de tegel
-* `color`: achtergrondkleur van de tegel (`#rrggbb`)
-* `url`: de pagina die in het app-venster opent (liefst de live-pagina van de zender)
-
-### `config/radio.json` — radio
-
-```json
-[
-  { "id": "npo3fm", "name": "NPO 3FM", "sub": "NL · pop", "color": "#00a1e4", "stream": "https://icecast.omroep.nl/3fm-bb-mp3" }
-]
-```
-
-De lijst komt bij installatie in `radio-player.html` terecht (via
-`install.sh --update`); `id` is de `#hash` waarmee `radio-open <id>` de zender
-start. Wil je een logo, zet dan `pwa/html/radio-logos/<id>.svg` neer — ontbreekt
-het, dan valt de speler terug op een gekleurde schijf.
-
-### `config/tiles.json` + `desktop-files/` — tegels op het startscherm
-
-```json
-{ "name": "NPO Start", "icon": "webapp-npo", "desktop": "WebApp-NPO.desktop" }
-```
-
-Maak daarbij `desktop-files/WebApp-NPO.desktop.in`:
-
-```ini
-[Desktop Entry]
-Type=Application
-Name=NPO Start
-Exec=@BIN@/webapp-open https://npo.nl/start
-Icon=webapp-npo
-Terminal=false
-Categories=AudioVideo;Video;Network;
-```
-
-`@BIN@` wordt bij installatie vervangen door `~/.local/bin`. Zet een logo als
-`icons/webapp-npo.png` (512×512; kleinere maten worden automatisch gemaakt).
-
-### Streaminglijsten van "Verder kijken" en "Nieuw"
-
-Die halen hun data uit `pwa/bin/verderkijken-json` en `pwa/bin/nieuw-json`.
-Bovenaan staat per dienst een blok `WEB_SOURCES` / `WATCH_PATTERNS`
-(erkenning van kijklinkjes) en in `nieuw-json` een `STREAM_PAGES`-tabel. Voeg
-daar je eigen dienst toe; de rest van de pipeline is dienst-onafhankelijk.
-
-### Prioriteit
-
-`config/settings.json` bepaalt welke zenders bovenaan de rijen komen:
-
-```json
-{ "verderkijken_priority": "VRT MAX,VTM GO,Play,WTV", "nieuw_priority": "VRT MAX,VTM GO,Play" }
-```
-
-`install.sh` schrijft dit naar `~/.config/environment.d/50-tvbox.conf`.
-
----
-
-## x86_64 versus ARM64
-
-| | x86_64 (laptop/mini-pc) | ARM64 (Raspberry Pi 4/5) |
-|---|---|---|
-| Chromium | Fedora/Nobara-pakket, hardware-decoding waar beschikbaar | `chromium` uit Raspberry Pi OS; `chromium-lib.sh` zet automatisch VAAPI/V4L2-flags |
-| Widevine | `chromium-widevine` (Fedora) regelt de CDM | `libwidevinecdm0` (non-free) is nodig, anders spelen VRT MAX/VTM GO niet |
-| Plex | Plex HTPC (native flatpak) | geen ARM-build → de tegel opent automatisch de Plex-webapp |
-| Verder kijken/Nieuw | volledige functionaliteit | idem, maar de SPA-snapshots (Filmzie/Viki) renderen trager; de widget zelf start nooit een browser |
-
-De architectuurkeuze zit volledig in `install.sh` en `pwa/bin/chromium-lib.sh`;
-de QML en de configs zijn voor beide hetzelfde.
-
----
-
-## Automatische updates
-
-`systemd/tvbox-update.timer` start 2 minuten na het inloggen en daarna elke
-6 uur `tvbox-update.service`. Die doet in `~/.local/share/tvbox`:
-
-```
-git pull --ff-only
-./install.sh --update
-```
-
-Dus nieuwe zenders, scripts en QML komen binnen zonder dat je iets hoeft te
-doen; Plasma Bigscreen start ondertussen gewoon door (de timer wacht, de service
-draait met lage prioriteit). Zelf forceren:
+### x86_64 — Fedora KDE of Nobara
 
 ```bash
-systemctl --user start tvbox-update.service
-journalctl --user -u tvbox-update.service -n 30
+sudo dnf install -y git && git clone https://github.com/<jouw-gebruikersnaam>/CleanBigscreen.git ~/CleanBigscreen && ~/CleanBigscreen/install.sh && systemctl --user restart plasma-plasmashell.service
 ```
 
-Heb je zelf lokale wijzigingen in `~/.local/share/tvbox`, dan weigert
-`--ff-only` de pull en blijft de tv werken met de huidige versie.
+### Raspberry Pi 4/5 — Raspberry Pi OS (64-bit, met desktop)
 
----
+```bash
+sudo apt update && sudo apt install -y git && git clone https://github.com/<jouw-gebruikersnaam>/CleanBigscreen.git ~/CleanBigscreen && ~/CleanBigscreen/install.sh && systemctl --user restart plasma-plasmashell.service
+```
+
+Daarna inloggen bij de streamingdiensten: open elke tegel één keer en log aan.
+Die logins blijven in `~/.config/chromium` staan en zitten **niet** in de repo.
+
+### Opties
+
+```bash
+./install.sh                 # volledige installatie (vraagt sudo voor pakketten)
+./install.sh --no-packages   # alleen gebruikersbestanden, geen sudo
+./install.sh --update        # na een git pull: symlinks/configs verversen
+./install.sh --dry-run       # tonen wat er zou gebeuren
+./install.sh --force         # ook bestaande (niet-symlink) bestanden vervangen
+./uninstall.sh               # alles terugdraaien, back-ups worden hersteld
+./uninstall.sh --purge       # … en de checkout + generated bestanden wissen
+```
+
+Bestaande bestanden worden één keer geback-upt als
+`<naam>.bak-cbs-<datum>`; `uninstall.sh` zet die terug.
+
+## Wat het script doet
+
+1. **Architectuur** via `uname -m`, **distro** via `/etc/os-release`
+   (`dnf` voor Fedora/Nobara, `apt` voor Debian/Pi OS).
+2. **Pakketten**: `plasma-bigscreen`, `git`, `chromium`, `curl`, Widevine
+   (`chromium-widevine-helper` op Fedora, `libwidevinecdm0` op Pi OS),
+   `kdotool`, ImageMagick. `plasma-remotecontrollers` is optioneel (bestaat op
+   Fedora alleen in een COPR).
+3. **Checkout** in `~/.local/share/cleanbigscreen` (of `$CBS_ROOT`), daarna
+   **symlinks** — geen kopieën, dus `git pull` + `install.sh --update` is
+   meteen actief.
+4. **Configs** uit `config/*.json` naar `~/.config/cleanbigscreen/` (symlink:
+   pas de JSON aan en herstart de plasmashell).
+5. **`.desktop`-bestanden** worden gerenderd (`@BIN@`, `@HOME@`, `@DATA@`,
+   `@REPO@`) naar `generated/applications` en gesymlinkt.
+6. **Radiospeler**: `config/radio.json` → `pwa/html/radio-player.generated.html`.
+7. **Vertalingen**: `locale/*.po` → `.mo` in `~/.local/share/locale/<lang>/LC_MESSAGES/`
+   (met `tools/po2mo.py`, dus `msgfmt` is niet nodig).
+8. **`systemd --user`**: `cleanbigscreen-update.timer` (+ service),
+   `verderkijken-refresh.timer`, `radio-nowplaying.service`, `dvd-play.service`.
+
+### Waar het terechtkomt
+
+```
+~/.local/share/cleanbigscreen/         checkout (+ generated/, app icons)
+~/.local/bin/{webapp-open,radio-open,cbs-json,verderkijken-json,nieuw-json,…}
+~/.config/cleanbigscreen/              → config/ uit de repo
+~/.local/share/plasma/plasmoids/org.kde.bigscreen.homescreen
+~/.local/share/plasma/plasmoids/org.cleanbigscreen.verderkijken
+~/.config/systemd/user/cleanbigscreen-update.{service,timer}
+~/.config/environment.d/50-cleanbigscreen.conf
+~/.local/share/locale/nl/LC_MESSAGES/cleanbigscreen.mo
+```
+
+## Je eigen zenders en tegels
+
+Alles wat landspecifiek is staat in JSON, niet in QML:
+
+| Bestand | Inhoud |
+|---|---|
+| `config/channels.json` | live-tv zenders: `name`, `sub`, `color`, `url` |
+| `config/radio.json` | radiostations: `id`, `name`, `sub`, `color`, `stream` |
+| `config/tiles.json` | tegels per rij (`local`, `streaming`): `name`, `icon`, `desktop` |
+| `config/settings.json` | prioriteiten, limieten, refresh-interval, extra Chromium-flags |
+
+Een zender toevoegen is één regel:
+
+```json
+{ "name": "BBC One", "sub": "Live", "color": "#b80000", "url": "https://www.bbc.co.uk/iplayer/live/bbcone" }
+```
+
+Daarna:
+
+```bash
+$EDITOR ~/.config/cleanbigscreen/channels.json
+systemctl --user restart plasma-plasmashell.service
+```
+
+Nieuwe webapp? Zet een `desktop-files/WebApp-*.desktop.in` in de repo
+(`Exec=@BIN@/webapp-open <url>`, `Icon=webapp-…`) en een 512px icoon in
+`icons/`. `install.sh` rendert en symlinkt het, en maakt de kleinere
+icoonformaten met ImageMagick.
+
+Een **fork** maken:
+
+```bash
+# op GitHub: Fork → daarna lokaal
+git clone https://github.com/<jouw-gebruikersnaam>/CleanBigscreen.git
+cd CleanBigscreen
+$EDITOR config/channels.json config/radio.json config/tiles.json
+git commit -am "eigen zenders" && git push
+```
+
+Op de box:
+
+```bash
+git -C ~/.local/share/cleanbigscreen remote set-url origin https://github.com/<jij>/CleanBigscreen.git
+systemctl --user start cleanbigscreen-update.service
+```
+
+## x86_64 vs ARM64
+
+| | x86_64 (laptop/mini-pc) | ARM64 (Pi 4/5) |
+|---|---|---|
+| Pakketten | dnf: `chromium`, `chromium-widevine-helper` | apt: `chromium`, `libwidevinecdm0` (non-free) |
+| Video | VAAPI zoals het al werkte | VAAPI/V4L2-flags via `chromium-lib.sh` |
+| Widevine (Netflix-achtig DRM) | werkt | vaak niet; VRT MAX/VTM GO/Play werken, DRM-diensten vallen terug op de webapp |
+| Plex | Plex HTPC (flatpak) als die er is | altijd de Plex-webapp (`plex-htpc` valt automatisch terug) |
+| Native apps zonder ARM-build | gebruikt | vervangen door de webapp-tegel |
+
+De architectuur- en distro-verschillen zitten in `install.sh` en
+`pwa/bin/chromium-lib.sh`; de rest van de code is identiek.
+
+## Taal (i18n)
+
+De QML gebruikt **Engelse** teksten als `msgid`:
+
+```qml
+i18nd("cleanbigscreen", "Continue watching")
+```
+
+`locale/nl.po` bevat alleen de Nederlandse vertaling. Bij het installeren wordt
+die gecompileerd naar `~/.local/share/locale/nl/LC_MESSAGES/cleanbigscreen.mo`.
+
+* **KDE in het Engels** → geen catalogus voor `en` → je ziet gewoon de Engelse
+  tekst. Er wordt niets "vertaald" naar Nederlands.
+* **KDE in het Nederlands** → de `.mo` wordt gevonden → "Verder kijken".
+* Andere talen → Engels (tot iemand een `<lang>.po` toevoegt; stuur gerust een
+  PR).
+
+De radiospeler (HTML) doet hetzelfde met `navigator.language` en een eigen
+`TEXT`-tabel. Let op: de **datum** in de klok volgt de regio-instellingen van
+Plasma (Systeeminstellingen → Regio & taal), niet de UI-taal — daarom kan een
+Engelse UI best "zondag 6 december" tonen.
+
+| Engels | Nederlands |
+|---|---|
+| ![Engels](docs/screenshots/01-home-en.jpg) | ![Nederlands](docs/screenshots/06-home-nl.jpg) |
+
+Een taal toevoegen: kopieer `locale/nl.po` naar `locale/de.po`, vertaal, klaar.
+
+## Afstandsbediening
+
+| Toets | Actie |
+|---|---|
+| pijltjes | navigeren |
+| Enter | openen / kiezen |
+| Back / Esc | overlay sluiten |
+| Meta (Windows-toets) | zijbalk: Home, Zoeken, Live tv, Radio, Instellingen |
+| typen | zoekoverlay opent met je tekst |
+| `v` / `←` `→` in de radiospeler | visualisatie / zender |
+
+Een gewone tv-afstandsbediening met IR werkt via `plasma-remotecontrollers`
+(optioneel). Een HDMI-CEC-afstandsbediening wordt door de kernel als
+toetsenbord gezien en werkt zonder extra's.
+
+## Automatisch updaten
+
+`cleanbigscreen-update.timer` start 2 minuten na boot en daarna elke 6 uur:
+
+```
+git -C ~/.local/share/cleanbigscreen pull --ff-only
+/bin/bash ~/.local/share/cleanbigscreen/install.sh --update
+```
+
+Met `Nice=15` en `IOSchedulingClass=idle`, zodat Plasma Bigscreen tijdens het
+opstarten niet vertraagd wordt. Forceren:
+
+```bash
+systemctl --user start cleanbigscreen-update.service
+journalctl --user -u cleanbigscreen-update -n 30
+```
 
 ## Privacy
 
-* De repo bevat **geen** browserprofielen, cookies, logins, tokens, Wi-Fi-
-  gegevens of caches; `.gitignore` blokkeert die categorieën expliciet.
-* API-sleutels (TVmaze, YouTube) worden alleen uit je omgeving of uit
-  `~/.config/verderkijken/*.json` gelezen — nooit uit de repo.
-* StreamURL's en zenderlijsten zijn publieke informatie; je kijkgedrag staat
-  alleen lokaal in `~/.config/chromium` en `~/.cache/verderkijken`.
-* `uninstall.sh` ruimt alleen op wat `install.sh` heeft neergezet.
+Deze repo bevat **geen** persoonlijke data. Wat lokaal blijft en door
+`.gitignore` geweigerd wordt:
 
-Controleer je eigen fork vóór de eerste push:
+* Chromium-profielen: cookies, `Login Data`, history, cache, Local Storage
+* service-account-JSON, `*.pem`, `.env`, API-tokens
+* wifi-profielen (`system-connections/`), `machine-id`
+* gegenereerde bestanden (`*.generated.html`, `*-seen.json`, `nowplaying.js`)
+* back-ups (`*.bak-*`)
+
+Controleer het zelf voor je pusht:
 
 ```bash
-git status --short
 git grep -nEi "cookie|token|password|api[_-]?key|/home/|192\.168\." || echo "schoon"
 ```
 
----
+De screenshots in `docs/screenshots/` zijn van de echte box; de kijklijst is
+geblurd en er staat geen ip, hostnaam of accountnaam op.
 
 ## Problemen oplossen
 
 | Symptoom | Oplossing |
 |---|---|
-| Zwart scherm na aanpassen QML | `journalctl --user -u plasma-plasmashell -n 50`; nooit `plasma-kwin_wayland` herstarten |
-| Tegel opent niets | `~/.local/bin/webapp-open <url>` handmatig draaien en de fout lezen |
-| "Widevine vereist" | `chromium-widevine --status` (Fedora) of `libwidevinecdm0` installeren (ARM) |
-| Radio start niet | `radio-open radio1` in een terminal; controleer of `radio-player.generated.html` bestaat |
-| Er staat nog een "/home/…"-pad in een bestand | Dat hoort niet: meld het als issue, of vervang het door `$HOME` / `@BIN@` |
+| Zwart scherm / geen widgets na install | `systemctl --user restart plasma-plasmashell.service` (nooit `plasma-kwin_wayland` herstarten) |
+| "Verder kijken" blijft leeg | `~/.local/bin/verderkijken-json` handmatig draaien; kijk in `journalctl --user -f` |
+| Zenders aanpassen heeft geen effect | JSON staat in `~/.config/cleanbigscreen/`, daarna plasmashell herstarten |
+| Geen DRM-video (Netflix, …) | Widevine ontbreekt: Fedora `chromium-widevine-helper`, Pi OS `libwidevinecdm0` |
+| Radiospeler toont de oude lijst | `./install.sh --update` (genereert `radio-player.generated.html` opnieuw) |
+| Pi 4/5 speelt 1080p schokkerig | controleer of `chromium-lib.sh` de VAAPI-flags meegeeft (`uname -m`) |
+| `plasma-remotecontrollers` niet gevonden | optioneel; op Fedora alleen via COPR |
 
 ## Licentie
 
-MIT, behalve de QML die van KDE's `org.kde.bigscreen.homescreen` is afgeleid:
-die blijft GPL-2.0-or-later (zie `LICENSE`).
+MIT voor de repo (zie `LICENSE`). De QML in
+`pwa/plasmoid/org.kde.bigscreen.homescreen` is afgeleid van KDE's
+plasma-bigscreen en blijft **GPL-2.0-or-later**. Screenshots: eigen werk.
+
+## Dank
+
+KDE Plasma Bigscreen, `plasma-remotecontrollers`, en de mensen die
+`kdotool`, `dotool` en `spectacle` maken.

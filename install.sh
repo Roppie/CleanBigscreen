@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# install.sh — zet de tvbox-setup (Plasma Bigscreen + webapps + widgets) op
+# install.sh — zet de CleanBigscreen-setup (Plasma Bigscreen + webapps + widgets) op
 # deze machine. Werkt op Fedora/Nobara (dnf) én Debian/Raspberry Pi OS (apt),
 # op x86_64 én aarch64.
 #
@@ -11,16 +11,16 @@
 #   ./install.sh --dry-run       laat zien wat er zou gebeuren, wijzigt niets
 #   ./install.sh --force         overschrijf ook bestaande niet-symlink-bestanden
 #
-# Alles wat de tvbox aanraakt staat in je eigen $HOME; niets in /etc behalve de
+# Alles wat CleanBigscreen aanraakt staat in je eigen $HOME; niets in /etc behalve de
 # pakketten. Bestaande bestanden worden eenmalig geback-upt als
-# <naam>.bak-tvbox-<datum>.
+# <naam>.bak-cbs-<datum>.
 #
 # SPDX-License-Identifier: MIT
 
 set -uo pipefail
 
 REPO_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
-TVBOX_ROOT="${TVBOX_ROOT:-$HOME/.local/share/tvbox}"
+CBS_ROOT="${CBS_ROOT:-$HOME/.local/share/cleanbigscreen}"  # CBS_ROOT: waar de checkout staat
 DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
 CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
 BIN_DIR="$HOME/.local/bin"
@@ -31,7 +31,7 @@ SYSTEMD_DIR="$CONFIG_HOME/systemd/user"
 ENV_DIR="$CONFIG_HOME/environment.d"
 STATE_DIR="$DATA_HOME/verderkijken"
 CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/verderkijken"
-GEN_DIR="$DATA_HOME/tvbox/generated"
+GEN_DIR="$DATA_HOME/cleanbigscreen/generated"
 STAMP="$(date +%Y%m%d-%H%M)"
 
 DRY=0
@@ -68,8 +68,8 @@ link_to() {
     fi
     mkdir -p "$(dirname "$link")"
     if [ -e "$link" ] && [ ! -L "$link" ] && [ "$MODE" = "install" ]; then
-        mv "$link" "$link.bak-tvbox-$STAMP"
-        info "back-up: $link.bak-tvbox-$STAMP"
+        mv "$link" "$link.bak-cbs-$STAMP"
+        info "back-up: $link.bak-cbs-$STAMP"
     fi
     ln -sfn "$target" "$link"
 }
@@ -111,13 +111,13 @@ elif command -v apt-get >/dev/null 2>&1; then
 fi
 
 echo
-echo "  tvbox installatie"
+echo "  CleanBigscreen installatie"
 echo "  ---------------------------------------------"
 echo "  distro   : $DISTRO_NAME"
 echo "  pakketten: ${PKG:-onbekend (installeer handmatig)}"
 echo "  cpu      : $ARCH"
 echo "  repo     : $REPO_DIR"
-echo "  doelmap  : $TVBOX_ROOT"
+echo "  doelmap  : $CBS_ROOT"
 [ "$DRY" -eq 1 ] && echo "  modus    : dry-run (er wordt niets gewijzigd)"
 echo
 
@@ -130,8 +130,20 @@ case "$ARCH" in
 esac
 
 # ---------------------------------------------------------------- pakketten --
+sudo_ready() {
+    # sudo zonder terminal kan alleen als er een geldige sudo-ticket/askpass is
+    command -v sudo >/dev/null 2>&1 || return 1
+    sudo -n true 2>/dev/null || [ -t 0 ]
+}
+
 pkg_install() {
     local pkg
+    if [ "$DRY" -eq 0 ] && ! sudo_ready; then
+        warn "sudo vraagt een wachtwoord en er is geen terminal.
+        Installeer deze pakketten zelf of draai ./install.sh in een gewone terminal:
+        $*"
+        return 0
+    fi
     for pkg in "$@"; do
         case "$PKG" in
             dnf)
@@ -201,7 +213,7 @@ install_packages() {
             ;;
     esac
 
-    # Optioneel: deze mogen ontbreken zonder dat de tvbox stopt.
+    # Optioneel: deze mogen ontbreken zonder dat CleanBigscreen stopt.
     case "$PKG" in
         dnf)
             pkg_install kdotool ImageMagick || true
@@ -227,27 +239,42 @@ install_packages() {
 
 # ---------------------------------------------------------- repo naar $HOME --
 prepare_repo() {
-    if [ "$REPO_DIR" = "$TVBOX_ROOT" ]; then
-        ok "repo staat al op zijn plaats ($TVBOX_ROOT)"
-    elif [ -d "$TVBOX_ROOT/.git" ]; then
-        ok "bestaande checkout in $TVBOX_ROOT blijft staan (updates via git pull)"
+    if [ "$REPO_DIR" = "$CBS_ROOT" ]; then
+        ok "repo staat al op zijn plaats ($CBS_ROOT)"
+    elif [ -d "$CBS_ROOT/.git" ] && [ -d "$REPO_DIR/.git" ]; then
+        # Bestaande checkout: neem nieuwe commits uit de bron over zolang dat
+        # een fast-forward is. Zo werkt install.sh ook vanuit een losse clone
+        # (bv. ~/cleanbigscreen-src) zonder de checkout te overschrijven.
+        local branch
+        branch="$(git -C "$REPO_DIR" rev-parse --abbrev-ref HEAD 2>/dev/null || echo HEAD)"
+        if [ "$DRY" -eq 1 ]; then
+            info "zou bestaande checkout in $CBS_ROOT bijwerken"
+        elif git -C "$CBS_ROOT" fetch --quiet "$REPO_DIR" "$branch" 2>/dev/null \
+             && git -C "$CBS_ROOT" merge --ff-only --quiet FETCH_HEAD 2>/dev/null; then
+            ok "bestaande checkout bijgewerkt tot $(git -C "$CBS_ROOT" rev-parse --short HEAD)"
+        else
+            warn "bestaande checkout in $CBS_ROOT kon niet bijgewerkt worden (geen fast-forward?).
+        Draai \`git -C $CBS_ROOT status\` of verplaats de map en installeer opnieuw."
+        fi
+    elif [ -d "$CBS_ROOT/.git" ]; then
+        ok "bestaande checkout in $CBS_ROOT blijft staan (updates via git pull)"
     elif [ -d "$REPO_DIR/.git" ]; then
-        info "klonen naar $TVBOX_ROOT"
-        run git clone --quiet "$REPO_DIR" "$TVBOX_ROOT" || die "kon de repo niet klonen"
+        info "klonen naar $CBS_ROOT"
+        run git clone --quiet "$REPO_DIR" "$CBS_ROOT" || die "kon de repo niet klonen"
     else
         warn "$REPO_DIR is geen git-repo (zip-download?); ik kopieer de bestanden.
         Automatische updates werken dan niet."
-        run mkdir -p "$TVBOX_ROOT"
-        run cp -a "$REPO_DIR/." "$TVBOX_ROOT/"
+        run mkdir -p "$CBS_ROOT"
+        run cp -a "$REPO_DIR/." "$CBS_ROOT/"
     fi
-    run mkdir -p "$TVBOX_ROOT"
+    run mkdir -p "$CBS_ROOT"
 }
 
 # --------------------------------------------------------------- symlinks ----
 link_scripts() {
     local f name
     run mkdir -p "$BIN_DIR"
-    for f in "$TVBOX_ROOT"/pwa/bin/*; do
+    for f in "$CBS_ROOT"/pwa/bin/*; do
         [ -f "$f" ] || continue
         name="$(basename "$f")"
         link_to "$f" "$BIN_DIR/$name"
@@ -262,21 +289,21 @@ link_scripts() {
 
 link_plasmoids() {
     local p
-    for p in "$TVBOX_ROOT"/pwa/plasmoid/*; do
+    for p in "$CBS_ROOT"/pwa/plasmoid/*; do
         [ -d "$p" ] || continue
         link_to "$p" "$PLASMOID_DIR/$(basename "$p")"
     done
 }
 
 link_config() {
-    link_to "$TVBOX_ROOT/config" "$CONFIG_HOME/tvbox"
+    link_to "$CBS_ROOT/config" "$CONFIG_HOME/cleanbigscreen"
     run mkdir -p "$STATE_DIR" "$CACHE_DIR"
 }
 
 link_systemd() {
     local u
     run mkdir -p "$SYSTEMD_DIR"
-    for u in "$TVBOX_ROOT"/systemd/*.service "$TVBOX_ROOT"/systemd/*.timer; do
+    for u in "$CBS_ROOT"/systemd/*.service "$CBS_ROOT"/systemd/*.timer; do
         [ -f "$u" ] || continue
         link_to "$u" "$SYSTEMD_DIR/$(basename "$u")"
     done
@@ -289,16 +316,16 @@ link_systemd() {
         warn "verderkijken-refresh.timer niet ingeschakeld"
     systemctl --user enable --now radio-nowplaying.service 2>/dev/null || \
         warn "radio-nowplaying.service niet ingeschakeld"
-    if [ -d "$TVBOX_ROOT/.git" ]; then
-        systemctl --user enable --now tvbox-update.timer 2>/dev/null || \
-            warn "tvbox-update.timer niet ingeschakeld"
+    if [ -d "$CBS_ROOT/.git" ]; then
+        systemctl --user enable --now cleanbigscreen-update.timer 2>/dev/null || \
+            warn "cleanbigscreen-update.timer niet ingeschakeld"
     fi
 }
 
 link_icons() {
     local icon size src
     run mkdir -p "$GEN_DIR/icons" "$ICON_HOME/512x512/apps"
-    for src in "$TVBOX_ROOT"/icons/*.png; do
+    for src in "$CBS_ROOT"/icons/*.png; do
         [ -f "$src" ] || continue
         icon="$(basename "$src" .png)"
         link_to "$src" "$ICON_HOME/512x512/apps/$icon.png"
@@ -326,13 +353,13 @@ link_icons() {
 # naar een back-up in plaats van ze te wissen.
 cleanup_legacy() {
     local legacy
-    local legacy_plasmoid="$PLASMOID_DIR/org.roppie.verderkijken"
+    local legacy_plasmoid="$PLASMOID_DIR/org.<legacy>.verderkijken"
     if [ -d "$legacy_plasmoid" ] && [ ! -L "$legacy_plasmoid" ]; then
         if [ "$DRY" -eq 1 ]; then
-            printf '%s  zou%s  oude plasmoid org.roppie.verderkijken opruimen\n' "$C_DIM" "$C_OFF"
+            printf '%s  zou%s  oude plasmoid org.<legacy>.verderkijken opruimen\n' "$C_DIM" "$C_OFF"
         else
-            mv "$legacy_plasmoid" "$legacy_plasmoid.bak-tvbox-$STAMP"
-            info "oude plasmoid weg: org.roppie.verderkijken (back-up bewaard)"
+            mv "$legacy_plasmoid" "$legacy_plasmoid.bak-cbs-$STAMP"
+            info "oude plasmoid weg: org.<legacy>.verderkijken (back-up bewaard)"
         fi
     fi
     for legacy in WebApp-PlayGO6443.desktop WebApp-WTV2056.desktop WebApp-RedBullTV0440.desktop \
@@ -342,7 +369,7 @@ cleanup_legacy() {
         if [ "$DRY" -eq 1 ]; then
             printf '%s  zou%s  oude launcher %s opruimen\n' "$C_DIM" "$C_OFF" "$legacy"
         else
-            mv "$APPS_DIR/$legacy" "$APPS_DIR/$legacy.bak-tvbox-$STAMP"
+            mv "$APPS_DIR/$legacy" "$APPS_DIR/$legacy.bak-cbs-$STAMP"
             info "oude launcher weg: $legacy (back-up bewaard)"
         fi
     done
@@ -353,7 +380,7 @@ cleanup_legacy() {
 render_desktop_files() {
     local tpl out name
     run mkdir -p "$GEN_DIR/applications" "$APPS_DIR"
-    for tpl in "$TVBOX_ROOT"/desktop-files/*.desktop.in; do
+    for tpl in "$CBS_ROOT"/desktop-files/*.desktop.in; do
         [ -f "$tpl" ] || continue
         name="$(basename "$tpl" .in)"
         out="$GEN_DIR/applications/$name"
@@ -363,7 +390,7 @@ render_desktop_files() {
             sed -e "s|@BIN@|$BIN_DIR|g" \
                 -e "s|@HOME@|$HOME|g" \
                 -e "s|@DATA@|$DATA_HOME|g" \
-                -e "s|@REPO@|$TVBOX_ROOT|g" \
+                -e "s|@REPO@|$CBS_ROOT|g" \
                 "$tpl" > "$out"
             chmod 644 "$out"
         fi
@@ -380,15 +407,15 @@ render_desktop_files() {
 # genereren een kopie waarin die lijst uit config/radio.json komt, zodat een
 # fork alleen de JSON hoeft aan te passen.
 render_radio_player() {
-    local src="$TVBOX_ROOT/pwa/html/radio-player.html"
-    local json="$TVBOX_ROOT/config/radio.json"
-    local out="$TVBOX_ROOT/pwa/html/radio-player.generated.html"
+    local src="$CBS_ROOT/pwa/html/radio-player.html"
+    local json="$CBS_ROOT/config/radio.json"
+    local out="$CBS_ROOT/pwa/html/radio-player.generated.html"
     if [ "$DRY" -eq 1 ]; then
         printf '%s  zou%s  %s genereren uit radio.json\n' "$C_DIM" "$C_OFF" "$(basename "$out")"
         return 0
     fi
     [ -f "$src" ] || { warn "radio-player.html ontbreekt"; return 0; }
-    if python3 - "$src" "$json" "$out" <<'TVBOX_RADIO_PY'
+    if python3 - "$src" "$json" "$out" <<'CBS_RADIO_PY'
 import json
 import sys
 
@@ -416,14 +443,14 @@ for row in rows:
            json.dumps(stream, ensure_ascii=False))
     )
 
-marker = "/*TVBOX_STATIONS*/ STATIONS_FALLBACK"
+marker = "/*CBS_STATIONS*/ STATIONS_FALLBACK"
 if marker not in html:
     print("marker niet gevonden in radio-player.html", file=sys.stderr)
     raise SystemExit(1)
 html = html.replace(marker, "[\n" + ",\n".join(lines) + "\n]")
 open(out, "w", encoding="utf-8").write(html)
 print("radiospeler: %d zenders" % len(lines))
-TVBOX_RADIO_PY
+CBS_RADIO_PY
     then
         ok "radiospeler gegenereerd ($(basename "$out"))"
     else
@@ -431,17 +458,41 @@ TVBOX_RADIO_PY
     fi
 }
 
+# Vertalingen: de QML gebruikt i18nd("cleanbigscreen", "<Engels>"). Het
+# .mo-bestand komt in ~/.local/share/locale/<taal>/LC_MESSAGES/, waar KF6::I18n
+# het vanzelf vindt. Zo blijft de interface Nederlands op een Nederlandse
+# desktop en Engels op een Engelse.
+install_translations() {
+    local po lang out
+    [ -d "$CBS_ROOT/locale" ] || return 0
+    for po in "$CBS_ROOT"/locale/*.po; do
+        [ -f "$po" ] || continue
+        lang="$(basename "$po" .po)"
+        out="$DATA_HOME/locale/$lang/LC_MESSAGES/cleanbigscreen.mo"
+        if [ "$DRY" -eq 1 ]; then
+            printf '%s  zou%s  %s vertalen -> %s\n' "$C_DIM" "$C_OFF" "$lang" "$out"
+            continue
+        fi
+        run mkdir -p "$(dirname "$out")"
+        if python3 "$CBS_ROOT/tools/po2mo.py" "$po" "$out" >/dev/null 2>&1; then
+            ok "vertaling $lang geïnstalleerd"
+        else
+            warn "vertaling $lang kon niet gecompileerd worden (blijft Engels)"
+        fi
+    done
+}
+
 # --------------------------------------------------- instellingen (env vars) --
 write_environment() {
-    local out="$ENV_DIR/50-tvbox.conf" json
-    json="$TVBOX_ROOT/config/settings.json"
+    local out="$ENV_DIR/50-cleanbigscreen.conf" json
+    json="$CBS_ROOT/config/settings.json"
     run mkdir -p "$ENV_DIR"
     if [ "$DRY" -eq 1 ]; then
         printf '%s  zou%s  %s schrijven uit settings.json\n' "$C_DIM" "$C_OFF" "$out"
         return 0
     fi
     {
-        echo "# Gegenereerd door tvbox install.sh uit config/settings.json"
+        echo "# Gegenereerd door CleanBigscreen install.sh uit config/settings.json"
         echo "# Niet bewerken: pas $json aan en draai install.sh --update"
         python3 - "$json" <<'PY'
 import json, sys
@@ -463,7 +514,7 @@ for key, env in mapping.items():
     print('%s="%s"' % (env, str(value).replace('"', '')))
 extra = str(cfg.get("extra_chromium_flags", "")).strip()
 if extra:
-    print('TVBOX_CHROMIUM_FLAGS="%s"' % extra.replace('"', ''))
+    print('CBS_CHROMIUM_FLAGS="%s"' % extra.replace('"', ''))
 PY
     } > "$out"
     ok "omgevingsvariabelen: $out"
@@ -483,9 +534,9 @@ summary() {
     echo "  2. Eerste keer inloggen bij de streamingdiensten: open de tegel"
     echo "     een keer en log aan. De logins blijven in ~/.config/chromium."
     echo "  3. Zenders/tegels aanpassen:"
-    echo "       \$EDITOR $CONFIG_HOME/tvbox/channels.json"
-    echo "       \$EDITOR $CONFIG_HOME/tvbox/radio.json"
-    echo "       \$EDITOR $CONFIG_HOME/tvbox/tiles.json"
+    echo "       \$EDITOR $CONFIG_HOME/cleanbigscreen/channels.json"
+    echo "       \$EDITOR $CONFIG_HOME/cleanbigscreen/radio.json"
+    echo "       \$EDITOR $CONFIG_HOME/cleanbigscreen/tiles.json"
     echo "     Daarna de widgets verversen:"
     echo "       systemctl --user restart plasma-plasmashell.service"
     echo
@@ -499,9 +550,9 @@ summary() {
             echo
             ;;
     esac
-    if [ -d "$TVBOX_ROOT/.git" ]; then
-        echo "  Automatische updates: tvbox-update.timer (elke 6 uur + 2 min na boot)"
-        echo "  Nu forceren:          systemctl --user start tvbox-update.service"
+    if [ -d "$CBS_ROOT/.git" ]; then
+        echo "  Automatische updates: cleanbigscreen-update.timer (elke 6 uur + 2 min na boot)"
+        echo "  Nu forceren:          systemctl --user start cleanbigscreen-update.service"
         echo
     fi
 }
@@ -517,6 +568,7 @@ main() {
     cleanup_legacy
     render_desktop_files
     render_radio_player
+    install_translations
     write_environment
     [ "$DRY" -eq 1 ] || mkdir -p "$STATE_DIR" "$CACHE_DIR"
     summary

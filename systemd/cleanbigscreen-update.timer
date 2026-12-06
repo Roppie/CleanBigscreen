@@ -1,5 +1,5 @@
 [Unit]
-Description=Tvbox automatisch bijwerken (bij opstarten en daarna elke 6 uur)
+Description=CleanBigscreen automatisch bijwerken (bij opstarten en daarna elke 6 uur)
 
 [Timer]
 # Niet meteen bij het booten: Plasma Bigscreen moet eerst rustig starten.

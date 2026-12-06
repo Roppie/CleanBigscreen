@@ -1,0 +1,36 @@
+# Nederlandse vertaling voor CleanBigscreen
+# De QML gebruikt i18nd("cleanbigscreen", "<Engelse tekst>"), dus deze lijst is
+# de enige plek waar de Nederlandse teksten staan.
+msgid ""
+msgstr ""
+"Project-Id-Version: CleanBigscreen\n"
+"Report-Msgid-Bugs-To: \n"
+"Language: nl\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Live TV"
+msgstr "Live tv"
+
+msgid "Local streaming"
+msgstr "Lokale streaming"
+
+msgid "Free streaming"
+msgstr "Gratis streaming"
+
+msgid "New"
+msgstr "Nieuw"
+
+msgid "Continue watching"
+msgstr "Verder kijken"
+
+msgid "Nothing to continue yet"
+msgstr "Nog niets om verder te kijken"
+
+msgid "Radio"
+msgstr "Radio"
+
+msgid "Search…"
+msgstr "Zoeken…"

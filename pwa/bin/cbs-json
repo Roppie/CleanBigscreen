@@ -1,20 +1,20 @@
 #!/usr/bin/env python3
-# tvbox-json — leest de JSON-configuratie van de tvbox en print ze op stdout.
+# cbs-json — leest de JSON-configuratie van CleanBigscreen en print ze op stdout.
 #
 # De plasmoid draait dit via de "executable"-engine van Plasma5Support, zodat
 # zenders, radiostations en tegelrijen in gewone JSON-bestanden staan in plaats
 # van in QML. Zo kan iemand de repo forken en alleen config/*.json aanpassen.
 #
 # Gebruik:
-#   tvbox-json channels   -> [ {name, sub, color, url}, ... ]
-#   tvbox-json radio      -> [ {name, sub, color, id}, ... ]
-#   tvbox-json tiles      -> { "local": [...], "streaming": [...] }
-#   tvbox-json settings   -> { ... }
-#   tvbox-json path       -> pad van de configuratiemap
+#   cbs-json channels   -> [ {name, sub, color, url}, ... ]
+#   cbs-json radio      -> [ {name, sub, color, id}, ... ]
+#   cbs-json tiles      -> { "local": [...], "streaming": [...] }
+#   cbs-json settings   -> { ... }
+#   cbs-json path       -> pad van de configuratiemap
 #
 # Zoekvolgorde van de configuratiemap:
-#   1. $TVBOX_CONFIG_HOME
-#   2. ${XDG_CONFIG_HOME:-~/.config}/tvbox
+#   1. $CBS_CONFIG_HOME
+#   2. ${XDG_CONFIG_HOME:-~/.config}/cleanbigscreen
 #   3. de config/ naast deze repo (voor ontwikkelen zonder installatie)
 #
 # SPDX-License-Identifier: MIT
@@ -27,14 +27,14 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 
 
 def config_dir():
-    explicit = os.environ.get("TVBOX_CONFIG_HOME", "").strip()
+    explicit = os.environ.get("CBS_CONFIG_HOME", "").strip()
     if explicit:
         return explicit
     xdg = os.environ.get("XDG_CONFIG_HOME", "").strip() or os.path.join(HOME, ".config")
-    candidate = os.path.join(xdg, "tvbox")
+    candidate = os.path.join(xdg, "cleanbigscreen")
     if os.path.isdir(candidate):
         return candidate
-    # naast de repo: <repo>/pwa/bin/tvbox-json -> <repo>/config
+    # naast de repo: <repo>/pwa/bin/cbs-json -> <repo>/config
     repo = os.path.join(os.path.dirname(os.path.dirname(HERE)), "config")
     if os.path.isdir(repo):
         return repo
@@ -47,10 +47,10 @@ def load(name, default, kind=list):
         with open(path, "r", encoding="utf-8") as handle:
             data = json.load(handle)
     except (OSError, ValueError) as exc:
-        print("tvbox-json: %s: %s" % (path, exc), file=sys.stderr)
+        print("cbs-json: %s: %s" % (path, exc), file=sys.stderr)
         return default
     if not isinstance(data, kind):
-        print("tvbox-json: %s heeft het verkeerde type" % path, file=sys.stderr)
+        print("cbs-json: %s heeft het verkeerde type" % path, file=sys.stderr)
         return default
     return data
 
@@ -85,7 +85,7 @@ def main():
     elif what == "settings":
         data = load("settings", {}, dict)
     else:
-        print("tvbox-json: onbekend commando %r" % what, file=sys.stderr)
+        print("cbs-json: onbekend commando %r" % what, file=sys.stderr)
         return 2
     json.dump(data, sys.stdout, ensure_ascii=False)
     sys.stdout.write("\n")

@@ -18,7 +18,7 @@
 set -u
 
 BIN="$(dirname "$(readlink -f "$0")")"
-PLEX_URL="${TVBOX_PLEX_URL:-https://app.plex.tv/desktop}"
+PLEX_URL="${CBS_PLEX_URL:-https://app.plex.tv/desktop}"
 
 have_htpc() {
     command -v flatpak >/dev/null 2>&1 || return 1

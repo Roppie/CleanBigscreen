@@ -11,6 +11,7 @@ import org.kde.plasma.extras 2.0 as PlasmaExtras
 import org.kde.plasma.private.nanoshell as NanoShell
 
 import org.kde.kirigami as Kirigami
+import org.kde.ki18n
 
 PlasmaComponents.TextField {
     id: root
@@ -29,7 +30,7 @@ PlasmaComponents.TextField {
 
     color: "white"
     placeholderTextColor: Qt.rgba(1, 1, 1, 0.7)
-    placeholderText: i18nc("@info:placeholder", "Zoeken…")
+    placeholderText: i18nd("cleanbigscreen", "Search…")
     inputMethodHints: Qt.ImhNoPredictiveText // don't need to press "enter" to update text
 
     font.weight: Font.Light

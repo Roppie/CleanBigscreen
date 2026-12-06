@@ -47,7 +47,7 @@ Item {
     Plasma5Support.DataSource {
         id: radioConfig
         engine: "executable"
-        connectedSources: [root.binDir + "/tvbox-json radio"]
+        connectedSources: [root.binDir + "/cbs-json radio"]
         onNewData: function (source, data) {
             radioConfig.disconnectSource(source)
             try {

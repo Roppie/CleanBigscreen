@@ -1,5 +1,5 @@
 <!--
-  Technisch logboek van het tvbox-project: waarom bepaalde keuzes gemaakt zijn
+  Technisch logboek van het CleanBigscreen-project: waarom bepaalde keuzes gemaakt zijn
   (Widevine, geo-blokkades, SPA-snapshots, prioriteiten, de repo-conversie).
   Documentatie, geen installatie-instructie. Persoonlijke gegevens (ip,
   gebruiker, wachtwoord) zijn vervangen door placeholders.
@@ -7,8 +7,8 @@
 
 # Plasma Bigscreen widget — status & handoff
 
-Laatst bijgewerkt: 2026-12-06 (sessie goose: repo tvbox + install.sh voor x86_64/ARM64)
-Machine: `<user>@<tvbox-ip>` (LaptopNobara, wachtwoord `<wachtwoord>`), plasmoid
+Laatst bijgewerkt: 2026-12-06 (repo CleanBigscreen + install.sh voor x86_64/ARM64)
+Machine: `<user>@<tvbox-ip>` (hostnaam en wachtwoord weggelaten), plasmoid
 `org.kde.bigscreen.homescreen` als **user override** in
 `~/.local/share/plasma/plasmoids/`.
 
@@ -492,7 +492,7 @@ Twee vangnetten:
   geluid.
 
 **Zuinig** - canvas op 62% resolutie (wordt opgeschaald, oogt meteen wat zachter),
-30 fps, en niets tekenen als het venster verborgen is. Gemeten op deze laptop:
+30 fps, en niets tekenen als het venster verborgen is. Gemeten op de testmachine:
 ~73% van één core voor de hele radiospeler.
 
 **Leesbaarheid** - De zendernaam, ondertitel en LIVE-badge krijgen een donkere
@@ -1161,7 +1161,7 @@ filter dan in `verderkijken-json` op titels die met `🔴 LIVE` beginnen.
 `LauncherHome.qml.bak-pawpatrol`, `LiveOverlay.qml.bak-pawpatrol`,
 `webapp-open.bak-live`.
 
-## 6 december 2026 — opgeruimd tot de repo `tvbox`
+## 6 december 2026 — opgeruimd tot de repo `CleanBigscreen`
 
 De hele setup (plasmoid-overrides, launchers, radio, streaminglijsten,
 systemd-units, iconen) is bij elkaar gezet in één fork-vriendelijke repo met een
@@ -1172,34 +1172,34 @@ doen past alleen JSON aan.
 ### Structuur
 
 ```
-tvbox/
+CleanBigscreen/
 ├── install.sh / uninstall.sh
 ├── config/{channels,radio,tiles,settings}.json
-├── pwa/bin/…            (webapp-open, tvapp-*, radio-open, *-json, tvbox-json)
+├── pwa/bin/…            (webapp-open, tvapp-*, radio-open, *-json, cbs-json)
 ├── pwa/html/radio-player.html (+ radio-logos/)
-├── pwa/plasmoid/…       (homescreen-override + org.tvbox.verderkijken)
+├── pwa/plasmoid/…       (homescreen-override + org.cleanbigscreen.verderkijken)
 ├── desktop-files/*.desktop.in
-├── systemd/…            (verderkijken-refresh, tvbox-update, radio-nowplaying, dvd-play)
+├── systemd/…            (verderkijken-refresh, cleanbigscreen-update, radio-nowplaying, dvd-play)
 ├── icons/…
 ├── docs/STATUS.md       (dit bestand, geanonimiseerd)
 └── README.md
 ```
 
-Geïnstalleerd: repo in `~/.local/share/tvbox`, en **symlinks** van
-`~/.local/bin/*`, `~/.local/share/plasma/plasmoids/*`, `~/.config/tvbox` en de
+Geïnstalleerd: repo in `~/.local/share/cleanbigscreen`, en **symlinks** van
+`~/.local/bin/*`, `~/.local/share/plasma/plasmoids/*`, `~/.config/cleanbigscreen` en de
 systemd-units naar die checkout. De `.desktop`-bestanden worden gerenderd
-(`@BIN@` → `~/.local/bin`) in `~/.local/share/tvbox/generated/applications` en
+(`@BIN@` → `~/.local/bin`) in `~/.local/share/cleanbigscreen/generated/applications` en
 daarna gesymlinkt, zodat een `git pull` + `install.sh --update` meteen actief is.
 
 ### Zenders in JSON
 
 `LiveOverlay.qml` en `RadioOverlay.qml` hadden hun zenderlijst in QML staan; die
-komt nu van `tvbox-json channels|radio|tiles`, uitgelezen met de bestaande
+komt nu van `cbs-json channels|radio|tiles`, uitgelezen met de bestaande
 Plasma5Support "executable"-engine, met een kleine ingebouwde fallback zodat een
 kapot JSON-bestand nooit een leeg scherm geeft. `LauncherHome.qml` vult
 `localModel`/`streamingModel` op dezelfde manier uit `tiles.json`.
 `radio.json` bevat nu ook de streamURL's: `install.sh` genereert daaruit
-`radio-player.generated.html` (marker `/*TVBOX_STATIONS*/`), zodat de zenderlijst
+`radio-player.generated.html` (marker `/*CBS_STATIONS*/`), zodat de zenderlijst
 op één plek staat.
 
 ### Twee valkuilen die geld/tijd kostten
@@ -1231,7 +1231,7 @@ op één plek staat.
 
 ### Automatische updates
 
-`tvbox-update.timer` (2 min na boot, daarna elke 6 uur) → `tvbox-update.service`
+`cleanbigscreen-update.timer` (2 min na boot, daarna elke 6 uur) → `cleanbigscreen-update.service`
 → `git pull --ff-only` + `install.sh --update`, met `Nice=15` en idle I/O zodat
 Plasma Bigscreen niets merkt. Mislukt de pull (vuile checkout, geen netwerk),
 dan blijft de box gewoon draaien.
@@ -1247,5 +1247,5 @@ service-account-JSON, wifi-profielen en back-ups. In de code staat geen enkel
 ### Back-ups op deze machine
 
 Bij de eerste `install.sh` zijn de originele bestanden eenmalig bewaard als
-`*.bak-tvbox-<datum>`; `uninstall.sh` zet ze terug. De oude plasmoid
-`org.<user>.verderkijken` is vervangen door `org.tvbox.verderkijken`.
+`*.bak-cbs-<datum>`; `uninstall.sh` zet ze terug. De oude plasmoid
+`org.<user>.verderkijken` is vervangen door `org.cleanbigscreen.verderkijken`.

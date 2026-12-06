@@ -3,7 +3,7 @@
     "KPlugin": {
         "Authors": [
             {
-                "Name": "tvbox contributors"
+                "Name": "CleanBigscreen contributors"
             }
         ],
         "Category": "Multimedia",
@@ -11,7 +11,7 @@
         "Description[nl]": "Toont waar je gebleven bent (Stremio)",
         "EnabledByDefault": true,
         "Icon": "media-playback-start",
-        "Id": "org.tvbox.verderkijken",
+        "Id": "org.cleanbigscreen.verderkijken",
         "License": "MIT",
         "Name": "Verder kijken",
         "Name[nl]": "Verder kijken"

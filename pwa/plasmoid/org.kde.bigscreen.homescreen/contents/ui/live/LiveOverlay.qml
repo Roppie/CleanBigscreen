@@ -14,6 +14,7 @@ import QtQuick.Controls as QQC2
 import QtCore
 
 import org.kde.kirigami as Kirigami
+import org.kde.ki18n
 import org.kde.bigscreen as Bigscreen
 import org.kde.plasma.plasma5support as Plasma5Support
 
@@ -32,7 +33,7 @@ Item {
     signal hideOverlayRequested()
 
     readonly property real gu: Kirigami.Units.gridUnit
-    // De zenders staan in config/channels.json (zie bin/tvbox-json), zodat je
+    // De zenders staan in config/channels.json (zie bin/cbs-json), zodat je
     // de repo kunt forken zonder QML aan te raken. De lijst hieronder is alleen
     // een noodfallback voor als het JSON-bestand onleesbaar is.
     property var channels: [
@@ -48,7 +49,7 @@ Item {
     Plasma5Support.DataSource {
         id: channelConfig
         engine: "executable"
-        connectedSources: [root.binDir + "/tvbox-json channels"]
+        connectedSources: [root.binDir + "/cbs-json channels"]
         onNewData: function (source, data) {
             channelConfig.disconnectSource(source)
             try {
@@ -203,7 +204,7 @@ Item {
             Layout.leftMargin: root.gu * 0.5
             level: 1
             color: "white"
-            text: i18n("Live tv")
+            text: i18nd("cleanbigscreen", "Live TV")
         }
 
         GridView {

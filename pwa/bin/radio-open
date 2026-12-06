@@ -10,11 +10,11 @@
 
 STATION="${1:-radio1}"
 . "$(dirname "$(readlink -f "$0")")/chromium-lib.sh"
-CHROME="$(tvbox_chromium_binary || true)"
+CHROME="$(cbs_chromium_binary || true)"
 [ -n "$CHROME" ] || { echo "radio-open: geen Chromium gevonden" >&2; exit 3; }
-ARCH_FLAGS="$(tvbox_chromium_arch_flags)"
+ARCH_FLAGS="$(cbs_chromium_arch_flags) $(cbs_chromium_extra_flags)"
 PROFILE="$HOME/.local/share/webapps/radio"
-ROOT="${TVBOX_ROOT:-$HOME/.local/share/tvbox}"
+ROOT="$(cbs_root)"
 # install.sh genereert een versie waarin de zenderlijst uit config/radio.json
 # komt; val terug op de statische pagina als die er (nog) niet is.
 PAGE="$ROOT/pwa/html/radio-player.generated.html"

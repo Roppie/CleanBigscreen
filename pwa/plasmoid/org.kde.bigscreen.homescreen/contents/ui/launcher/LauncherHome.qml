@@ -15,6 +15,7 @@ import QtCore
 import org.kde.plasma.plasmoid
 import org.kde.kquickcontrolsaddons
 import org.kde.kirigami as Kirigami
+import org.kde.ki18n
 import org.kde.kitemmodels as KItemModels
 
 import "delegates" as Delegates
@@ -60,7 +61,7 @@ FocusScope {
     // van het .desktop-bestand (zo lanceert de tegel via dezelfde app-lijst als
     // de Favorieten). VRT MAX, VTM GO en Play zijn PWA's, WTV en Auvio webapps
     // via webapp-open.
-    // De tegels komen uit config/tiles.json (zie bin/tvbox-json). De
+    // De tegels komen uit config/tiles.json (zie bin/cbs-json). De
     // ListElements hieronder zijn een fallback voor als dat bestand ontbreekt.
     function fillTileModel(target, rows) {
         if (!rows || rows.length === 0) {
@@ -79,7 +80,7 @@ FocusScope {
     Plasma5Support.DataSource {
         id: tileConfig
         engine: "executable"
-        connectedSources: [root.binDir + "/tvbox-json tiles"]
+        connectedSources: [root.binDir + "/cbs-json tiles"]
         onNewData: function (source, data) {
             tileConfig.disconnectSource(source)
             try {
@@ -191,7 +192,7 @@ FocusScope {
         VerderKijken.VerderKijkenRow {
             id: nieuwRow
             helperScript: root.binDir + "/nieuw-json"
-            heading: i18n("Nieuw")
+            heading: i18nd("cleanbigscreen", "New")
             refreshMinutes: 30
             Layout.fillWidth: true
             visible: hasContent
@@ -233,7 +234,7 @@ FocusScope {
             property var currentViewUpwards: visible ? localView : favAppsView.currentViewUpwards
             property var currentViewDownwards: visible ? localView : streamingView.currentViewDownwards
 
-            title: i18n("Lokale streaming")
+            title: i18nd("cleanbigscreen", "Local streaming")
             visible: count > 0
             currentIndex: 0
             onActiveFocusChanged: if (activeFocus)
@@ -261,7 +262,7 @@ FocusScope {
             property var currentViewUpwards: visible ? streamingView : localView.currentViewUpwards
             property var currentViewDownwards: visible ? streamingView : recentView.currentViewDownwards
 
-            title: i18n("Gratis streaming")
+            title: i18nd("cleanbigscreen", "Free streaming")
             visible: count > 0
             currentIndex: 0
             onActiveFocusChanged: if (activeFocus)

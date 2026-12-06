@@ -1,5 +1,5 @@
 {
-  "_comment": "Algemene instellingen. install.sh schrijft deze naar ~/.config/environment.d/50-tvbox.conf, zodat de widgets en de achtergronddiensten ze bij de volgende login gebruiken.",
+  "_comment": "Algemene instellingen. install.sh schrijft deze naar ~/.config/environment.d/50-cleanbigscreen.conf, zodat de widgets en de achtergronddiensten ze bij de volgende login gebruiken.",
   "verderkijken_priority": "VRT MAX,VTM GO,Play,WTV",
   "nieuw_priority": "VRT MAX,VTM GO,Play",
   "nieuw_priority_max": 6,

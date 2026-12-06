@@ -3,6 +3,7 @@
 
 import QtQuick
 import org.kde.kirigami as Kirigami
+import org.kde.ki18n
 
 AbstractIndicator {
     id: liveIcon
@@ -10,7 +11,7 @@ AbstractIndicator {
     signal activated()
 
     icon.name: "video-television-symbolic"
-    text: i18n("Live tv")
+    text: i18nd("cleanbigscreen", "Live TV")
 
     onClicked: liveIcon.activated()
 }

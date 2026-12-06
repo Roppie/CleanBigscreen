@@ -6,6 +6,7 @@ import QtQuick.Layouts
 import QtQuick.Controls as QQC2
 
 import org.kde.kirigami as Kirigami
+import org.kde.ki18n
 import org.kde.plasma.plasma5support as P5Support
 import org.kde.private.biglauncher
 import org.kde.bigscreen as Bigscreen
@@ -161,7 +162,7 @@ ColumnLayout {
                 KeyNavigation.up: searchButton
                 KeyNavigation.down: radioButton
 
-                text: i18n("Live tv")
+                text: i18nd("cleanbigscreen", "Live TV")
                 icon.name: "video-television-symbolic"
                 onClicked: {
                     root.liveTvRequested();

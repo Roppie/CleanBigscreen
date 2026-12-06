@@ -17,6 +17,7 @@ import QtQuick.Layouts
 import QtQuick.Controls as QQC
 import QtCore
 import org.kde.kirigami as Kirigami
+import org.kde.ki18n
 import org.kde.bigscreen as Bigscreen
 import org.kde.plasma.plasma5support as Plasma5Support
 
@@ -24,7 +25,7 @@ FocusScope {
     id: root
 
     // -- instelbaar ---------------------------------------------------------
-    property string heading: i18n("Verder kijken")
+    property string heading: i18nd("cleanbigscreen", "Continue watching")
     // Pad naar het helper-script dat de JSON maakt. Leeg = standaardpad
     // (~/.local/bin/verderkijken-json), zodat er nergens een gebruikersnaam
     // hardcoded staat.
@@ -32,7 +33,7 @@ FocusScope {
     property string helperScript: Qt.binding(function () { return binDir + "/verderkijken-json" })
     property int refreshMinutes: 5
     property bool showApps: false
-    property string emptyText: i18n("Nog niets om verder te kijken")
+    property string emptyText: i18nd("cleanbigscreen", "Nothing to continue yet")
     // 0 = automatisch (past zich aan de beschikbare hoogte aan)
     property real cardWidth: 0
     // 0 = geen beperking; anders: max. hoogte die deze rij mag gebruiken
