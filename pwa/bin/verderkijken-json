@@ -67,6 +67,9 @@ WEB_SOURCES = {
     "archive.org": ("Internet Archive", "https://archive.org/details/movies"),
     "filmzie.com": ("Filmzie", "https://filmzie.com/"),
     "viki.com": ("Rakuten Viki", "https://www.viki.com/"),
+    # Plex: alleen de webapp. Plex HTPC bewaart zijn kijkstatus op de
+    # Plex-server, daar kan deze helper niet bij.
+    "watch.plex.tv": ("Plex", "https://watch.plex.tv"),
 }
 
 # Wat je in de webapps van de zenders bekeek: alleen echte kijk-pagina's
@@ -89,6 +92,10 @@ WATCH_PATTERNS = {
     "filmzie.com": re.compile(r"^/content/[a-z0-9-]+/?$"),
     # Viki: aflevering (/videos/<id>v) of programmapagina (/tv/<id>c-slug)
     "viki.com": re.compile(r"^/(videos/\d+v|tv/\d+c(-[a-z0-9-]+)?)/?$"),
+    # Plex web: /movie/<slug> en /show/<slug>[/season/<n>/episode/<n>].
+    # Live-tv-kanalen (/live-tv/...) vallen er bewust buiten: dat is geen
+    # "verder kijken".
+    "watch.plex.tv": re.compile(r"^/(movie|show)/[a-z0-9-]+(/season/\d+/episode/\d+)?/?$"),
 }
 
 # Pagina's die op een kijk-URL lijken maar het niet zijn (categorieën,
@@ -404,8 +411,11 @@ def build_stremio_items():
 MOVIE_HOSTS = {"filmzie.com", "archive.org", "plus.nasa.gov", "wedotv.com"}
 
 
-def kind_of(host):
+def kind_of(host, path=""):
     """Film of aflevering? Bepaalt alleen het `type`-veld in de JSON."""
+    if host == "watch.plex.tv":
+        # Plex zet het onderscheid in het pad: /movie/<slug> of /show/<slug>/…
+        return "movie" if (path or "").startswith("/movie/") else "episode"
     return "movie" if host in MOVIE_HOSTS else "episode"
 
 
@@ -505,7 +515,7 @@ def build_web_items():
         items.append({
             "id": f"web:{url}",
             "name": name,
-            "type": kind_of(host),
+            "type": kind_of(host, path),
             "poster": poster,
             "logo": bool(poster and is_logo),
             "episode": episode_label(urlparse(url).path, title),

@@ -56,7 +56,7 @@ is in the [language section](#language-i18n).*
 | Stremio | the local Stremio library (`library_recent`), including the real progress percentage |
 | Kodi | bookmarks in `MyVideos*.db` |
 | YouTube | the YouTube web app (at most 4 items, so the row stays a mix) |
-| Plex | the Plex tile: Plex HTPC (flatpak) if installed, otherwise the Plex web app. Plex keeps its watch state on its own server, so Plex titles do not appear in these rows |
+| Plex | the Plex **web** app (`watch.plex.tv`): `/movie/` and `/show/` pages feed the rows. Plex HTPC (the flatpak) keeps its watch state on the Plex server, so titles watched there cannot be read locally |
 
 The QML is a **user override** of `org.kde.bigscreen.homescreen`: your system
 stays stock Plasma Bigscreen, only the homescreen plasmoid is replaced.
