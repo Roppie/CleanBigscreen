@@ -141,6 +141,7 @@ case "$host" in
         fi
         yt_profile="$HOME/.local/share/webapps/youtube"
         mkdir -p "$yt_profile"
+        cbs_chromium_disable_translate "$yt_profile"
         exec "$CHROME" \
             --user-data-dir="$yt_profile" \
             --no-first-run \
@@ -161,6 +162,9 @@ esac
 
 # --- alles wat web is: Chromium als losse app in volledig scherm -----------
 [ -n "$CHROME" ] || exit 3
+
+# Geen "deze pagina vertalen?"-bubbel over de webapp (zie chromium-lib.sh).
+cbs_chromium_disable_translate "${XDG_CONFIG_HOME:-$HOME/.config}/chromium"
 
 exec "$CHROME" \
     --profile-directory="$PROFILE_DIR" \

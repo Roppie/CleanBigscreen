@@ -1283,3 +1283,83 @@ service-account JSON, wifi profiles and backups. There is no
 On the first `install.sh` the original files were preserved once as
 `*.bak-cbs-<datum>`; `uninstall.sh` puts them back. The old plasmoid
 `org.<user>.verderkijken` has been replaced by `org.cleanbigscreen.verderkijken`.
+
+## 6 December 2026 — three own games instead of native Linux games
+
+### 1. Why not native
+
+* **Emilia 3D pinball** (SDL): opens a 427x320 window and `--fullscreen`/`-f`
+  does not change that. Forcing `SDL_VIDEODRIVER=x11` fails with
+  `Couldn't initialize SDL video: x11 not available` (there is no X11 under the
+  Wayland session), and the default Wayland path gives
+  `Couldn't initialize SDL video: No available video device`.
+* The KDE games (`kdegames`) are not installed and would each need their own
+  focus/remote handling; the plasmoid's Application row already lists them when
+  they are installed (that is the stock `appGamesView`, see below).
+* The web portals that offer pinball/snake/minigolf come with ads, cookie walls
+  and a login — not something you want to open with a TV remote.
+
+### 2. What was built
+
+| File | What |
+|---|---|
+| `pwa/games/pinball.html` | pinball table with 3 bumpers, 4 targets, 2 flippers, 3 balls, best score |
+| `pwa/games/snake.html` | 26x18 grid snake, speeds up per food, best score |
+| `pwa/games/minigolf.html` | 5 holes (par 2/2/3/3/4) with blocks, drag-to-aim, scorecard |
+| `pwa/bin/game-open` | starts a game in kiosk Chromium in its own profile |
+| `desktop-files/Game-*.desktop.in` | the three tiles (`Exec=@BIN@/game-open <game>`) |
+| `icons/game-{pinball,snake,minigolf}.png` | 512x512 icons, rendered by `install.sh` in 256/128/64 too |
+
+All three are one self-contained HTML file: canvas 2D, `requestAnimationFrame`,
+`localStorage` for the best score, no network, no fonts to download. Keys:
+`←`/`→` and `Enter`/`N` (pinball), arrows/WASD, `Enter`, `Space` (snake), and a
+drag with the airmouse plus `Enter`/`R` (mini golf).
+
+### 3. How a game gets on screen
+
+`game-open` is `webapp-open`'s little brother: same `chromium-lib.sh`, same
+`--ozone-platform=wayland --start-fullscreen --class=webapp-game`, but
+`--app="file://…/pwa/games/<game>.html?lang=$(cbs_lang_tag)"`. It first runs
+`tvapp-close-others`, so a game never sits behind (or in front of) a streaming
+web app — the radio window is left alone and keeps playing. The games have their
+own profile (`~/.local/share/webapps/games`), so the streaming logins in
+`~/.config/chromium` are never touched.
+
+The row itself is a `DelegateListView` with `id: cbsGamesView` between "Free
+streaming" and "Recent". Two things that mattered there:
+
+* the stock Bigscreen homescreen **already has** a row with `id: gamesView`
+  (the Application-category row that filters `ApplicationCategoriesRole` for
+  `Game`). It was renamed to `appGamesView`; two identical ids make the whole
+  plasmoid fail to load.
+* the tiles are data: `config/tiles.json` → `"games": [...]`, read through
+  `cbs-json tiles` (which now also passes the `games` key through). Without the
+  file the `ListModel` in the QML is the fallback, exactly like the other rows.
+
+### 4. Language and Chromium's translate bubble
+
+The games read `?lang=` from the URL first and fall back to `navigator.language`
+— same trick as the radio player, because Chromium remembers its language in the
+profile (a game started while the desktop was Dutch stayed Dutch after switching
+to English). `title`, HUD labels and hints are all `T("English", "Nederlands")`.
+
+The "wil je deze pagina vertalen?"-bubble turned out **not** to be disabled by
+`--disable-features=Translate,TranslateUI` on Fedora/Nobara: the distribution
+wrapper (`/usr/lib64/chromium-browser/chromium-browser.sh`) already adds its own
+`--disable-features=…` and only one list survives. Fix:
+`cbs_chromium_disable_translate <profile>` in `chromium-lib.sh` sets
+`translate.enabled=false` (and `blocked_languages="en"`) in the profile's
+`Preferences` — idempotent, does nothing if python3 or the file is missing. It
+is called by `game-open`, `radio-open` and `webapp-open` (both the YouTube and
+the default profile).
+
+### 5. Verified on the box
+
+* Home screen (Dutch desktop): "Spellen" row with the three icons, focus works,
+  `Enter` on Pinball opens the game fullscreen.
+* Session set to `en_GB.utf8`: row reads "Games", the games say
+  "Press Enter"/"BALLS"/"launch"/"new game", no translate bubble.
+* Gameplay: mini golf drag-to-aim works with `dotool` pointer injection
+  (`mouseto`/`buttondown`/`buttonup`); ball sunk, hole 2 with its block renders,
+  strokes/total update.
+* Screenshots: `docs/screenshots/10-games-en.jpg` … `13-minigolf-en.jpg`.

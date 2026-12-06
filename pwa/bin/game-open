@@ -1,0 +1,58 @@
+#!/bin/bash
+# game-open — start een van de meegeleverde spellen in een kiosk-Chromiumvenster.
+#
+# De spellen zijn losse HTML-bestanden in pwa/games/ (geen internet, geen
+# advertenties). Ze draaien in hun eigen Chromium-profiel, zodat een spel nooit
+# met de streaming-webapps of de radiospeler in de weg zit.
+#
+# Gebruik:  game-open pinball|snake|minigolf      (of een volledig pad)
+#
+# SPDX-License-Identifier: MIT
+set -u
+
+GAME="${1:-pinball}"
+
+. "$(dirname "$(readlink -f "$0")")/chromium-lib.sh"
+CHROME="$(cbs_chromium_binary || true)"
+[ -n "$CHROME" ] || { echo "game-open: geen Chromium gevonden" >&2; exit 3; }
+
+ROOT="$(cbs_root)"
+case "$GAME" in
+    /*) PAGE="$GAME" ;;
+    *)  PAGE="$ROOT/pwa/games/$GAME.html" ;;
+esac
+[ -f "$PAGE" ] || { echo "game-open: $PAGE bestaat niet" >&2; exit 2; }
+
+# Ook als dit script buiten de grafische sessie start (systemd, udev, ssh).
+if [ -z "${XDG_RUNTIME_DIR:-}" ] && [ -d "/run/user/$(id -u)" ]; then
+    export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+fi
+if [ -z "${WAYLAND_DISPLAY:-}" ] && [ -S "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/wayland-0" ]; then
+    export WAYLAND_DISPLAY="wayland-0"
+fi
+
+PROFILE="$HOME/.local/share/webapps/games"
+ARCH_FLAGS="$(cbs_chromium_arch_flags) $(cbs_chromium_extra_flags)"
+LANG_FLAG="$(cbs_chromium_lang_flag)"
+UI_FLAGS="$(cbs_chromium_ui_flags)"
+
+# Eén spel tegelijk: de vorige game en alle andere tv-apps gaan dicht. Het
+# radiovenster blijft staan (radio mag doorspelen).
+"$HOME/.local/bin/tvapp-close-others" >/dev/null 2>&1 || true
+
+# Geen "deze pagina vertalen?"-bubbel over het spel (zie chromium-lib.sh).
+cbs_chromium_disable_translate "$PROFILE"
+
+exec "$CHROME" \
+    --user-data-dir="$PROFILE" \
+    --profile-directory=Default \
+    --no-first-run --no-default-browser-check \
+    --password-store=basic \
+    --autoplay-policy=no-user-gesture-required \
+    --ozone-platform=wayland \
+    --start-fullscreen \
+    $ARCH_FLAGS \
+    $LANG_FLAG \
+    $UI_FLAGS \
+    --class=webapp-game --name=webapp-game \
+    --app="file://$PAGE?lang=$(cbs_lang_tag)"

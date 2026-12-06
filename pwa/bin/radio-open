@@ -39,6 +39,9 @@ sleep 0.4
 # van zender blijft deze regel een no-op).
 "$HOME/.local/bin/tvapp-close-others" >/dev/null 2>&1 || true
 
+# Geen "deze pagina vertalen?"-bubbel over de speler (zie chromium-lib.sh).
+cbs_chromium_disable_translate "$PROFILE"
+
 exec "$CHROME" \
     --user-data-dir="$PROFILE" \
     --profile-directory=Default \

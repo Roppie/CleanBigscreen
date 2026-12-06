@@ -34,3 +34,6 @@ msgstr "Radio"
 
 msgid "Search…"
 msgstr "Zoeken…"
+
+msgid "Games"
+msgstr "Spellen"

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Pinball
+Name[nl]=Flipperen
+Comment=CleanBigscreen — pinball with two flippers
+Comment[nl]=CleanBigscreen — flipperen met twee flippers
+Exec=@BIN@/game-open pinball
+Icon=game-pinball
+StartupWMClass=webapp-game
+Terminal=false
+Categories=Game;ArcadeGame;

@@ -83,8 +83,50 @@ cbs_chromium_lang_flag() {
 }
 
 # Geen "wil je deze pagina vertalen?"-bubbel boven een tv-app. Die verschijnt
-# zodra de browsertaal afwijkt van de paginataal, en op een tv wil je daar niet
-# met een afstandsbediening doorheen moeten.
+# zodra de browsertaal afwijkt van de paginataal (onze pagina's zijn Engels, de
+# tv staat op Nederlands), en op een tv wil je daar niet met een
+# afstandsbediening doorheen moeten.
+#
+# Op Fedora/Nobara plakt de distributiewrapper (/usr/lib64/chromium-browser/
+# chromium-browser.sh) zelf al een --disable-features=… aan de opdrachtregel;
+# Chromium houdt daarvan maar één lijst over, dus deze flag alleen is niet
+# genoeg. Daarom zetten we de vertaalhulp ook uit in het profiel zelf:
+# Preferences -> translate.enabled = false (dat is dezelfde schakelaar als
+# Instellingen -> Talen -> "Vertalen aanbieden").
 cbs_chromium_ui_flags() {
     printf '%s' "--disable-features=Translate,TranslateUI"
+}
+
+# cbs_chromium_disable_translate <profielmap> — eenmalig en idempotent.
+# Doet niets als python3 ontbreekt of als Preferences onleesbaar is (dan laten
+# we het bestand liever met rust dan het te overschrijven).
+cbs_chromium_disable_translate() {
+    local profile="${1:-}"
+    [ -n "$profile" ] || return 0
+    command -v python3 >/dev/null 2>&1 || return 0
+    python3 - "$profile/Default/Preferences" <<'PY' 2>/dev/null || true
+import json, os, sys
+
+path = sys.argv[1]
+data = {}
+if os.path.exists(path):
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+    except Exception:
+        sys.exit(0)
+if not isinstance(data, dict):
+    sys.exit(0)
+level = data.get("translate")
+if not isinstance(level, dict):
+    level = {}
+if level.get("enabled") is False and level.get("blocked_languages") == "en":
+    sys.exit(0)
+level["enabled"] = False
+level["blocked_languages"] = "en"
+data["translate"] = level
+os.makedirs(os.path.dirname(path), exist_ok=True)
+with open(path, "w", encoding="utf-8") as fh:
+    json.dump(data, fh)
+PY
 }

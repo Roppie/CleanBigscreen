@@ -1,0 +1,411 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini golf</title>
+<!--
+  CleanBigscreen minigolf — één bestand, werkt met een airmouse of touch.
+  Besturing: sleep vanaf de bal om te richten (langer = harder), laat los om te
+  slaan. Enter = volgend gaatje, R = gaatje opnieuw.
+  SPDX-License-Identifier: MIT
+-->
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #05070c; overflow: hidden;
+               font-family: system-ui, "Noto Sans", sans-serif; color: #e8eef7;
+               cursor: none; }
+  #wrap { height: 100%; display: grid; place-items: center; }
+  canvas { height: 96vh; width: auto; max-width: 98vw; border-radius: 18px;
+           box-shadow: 0 0 60px #0a95, 0 0 0 1px #1b2536 inset; }
+  #hint { position: fixed; left: 0; right: 0; bottom: .6vh; text-align: center;
+          font-size: 1.5vh; letter-spacing: .06em; color: #7d8ba1; }
+  kbd { background: #16202f; border: 1px solid #26364d; border-bottom-width: 2px;
+        border-radius: 5px; padding: 0 .3em; color: #cfe0f5; font: inherit; }
+</style>
+</head>
+<body>
+<div id="wrap"><canvas id="c" width="1280" height="820"></canvas></div>
+<div id="hint"></div>
+<script>
+"use strict";
+
+// Taal: ?lang= uit de URL (game-open geeft de sessietaal van KDE mee), anders
+// de browsertaal. Engels is de standaard; alleen een Nederlandse desktop krijgt
+// Nederlandse teksten.
+const LANG = ((new URLSearchParams(location.search).get("lang") || navigator.language || "en")
+  .toLowerCase().split(/[-_]/)[0]);
+const T = (en, nl) => (LANG === "nl" ? nl : en);
+document.documentElement.lang = LANG;
+
+document.getElementById("hint").innerHTML =
+  T("drag to aim &amp; power", "slepen = richten &amp; kracht") +
+  ` · <kbd>Enter</kbd> ` + T("next hole", "volgend gaatje") +
+  ` · <kbd>R</kbd> ` + T("replay", "opnieuw");
+
+const cv = document.getElementById("c");
+const ctx = cv.getContext("2d");
+const W = cv.width, H = cv.height;
+
+const ROOM = { x: 90, y: 130, w: 1100, h: 610 };
+const BR = 11;                       // balstraal
+const FRICTION = 1.9;                // exponent per seconde
+const MAXPOWER = 1500;
+
+// ------------------------------------------------------------ parcours ----
+const HOLES = [
+  {
+    par: 2,
+    tee: { x: 220, y: 600 },
+    hole: { x: 1030, y: 230 },
+    blocks: [],
+  },
+  {
+    par: 2,
+    tee: { x: 200, y: 430 },
+    hole: { x: 1060, y: 430 },
+    blocks: [{ x: 520, y: 300, w: 90, h: 260 }],
+  },
+  {
+    par: 3,
+    tee: { x: 180, y: 620 },
+    hole: { x: 1080, y: 660 },
+    blocks: [
+      { x: 380, y: 130, w: 70, h: 380 },
+      { x: 700, y: 320, w: 70, h: 420 },
+    ],
+  },
+  {
+    par: 3,
+    tee: { x: 200, y: 240 },
+    hole: { x: 1060, y: 620 },
+    blocks: [
+      { x: 430, y: 380, w: 120, h: 120 },
+      { x: 700, y: 220, w: 120, h: 120 },
+      { x: 880, y: 430, w: 120, h: 120 },
+    ],
+  },
+  {
+    par: 4,
+    tee: { x: 170, y: 200 },
+    hole: { x: 1090, y: 690 },
+    blocks: [
+      { x: 330, y: 130, w: 60, h: 420 },
+      { x: 330, y: 550, w: 330, h: 60 },
+      { x: 660, y: 130, w: 60, h: 350 },
+      { x: 720, y: 480, w: 60, h: 260 },
+    ],
+  },
+];
+
+const game = {
+  idx: 0, strokes: 0, total: 0, scores: [],
+  ball: { x: 0, y: 0, vx: 0, vy: 0, moving: false },
+  drag: { active: false, x: 0, y: 0 },
+  mouse: { x: W / 2, y: H / 2 },
+  sunk: false, sunkAt: 0, t: 0, state: "aim",   // aim | moving | sunk | done
+};
+
+function loadHole(i) {
+  game.idx = i;
+  const h = HOLES[i];
+  game.ball = { x: h.tee.x, y: h.tee.y, vx: 0, vy: 0, moving: false };
+  game.strokes = 0;
+  game.sunk = false;
+  game.state = "aim";
+  game.drag.active = false;
+}
+
+function restart() {
+  game.scores = [];
+  game.total = 0;
+  loadHole(0);
+}
+
+// ------------------------------------------------------------- physics -----
+function closest(px, py, r) {
+  return { x: Math.max(r.x, Math.min(px, r.x + r.w)), y: Math.max(r.y, Math.min(py, r.y + r.h)) };
+}
+
+function hitBlock(b, r) {
+  const c = closest(b.x, b.y, r);
+  const dx = b.x - c.x, dy = b.y - c.y;
+  const d = Math.hypot(dx, dy);
+  if (d > BR) return;
+  if (d === 0) { b.vy = -b.vy * 0.8; return; }
+  const nx = dx / d, ny = dy / d;
+  b.x = c.x + nx * (BR + 0.5);
+  b.y = c.y + ny * (BR + 0.5);
+  const vn = b.vx * nx + b.vy * ny;
+  b.vx -= 2 * vn * nx * 0.8;
+  b.vy -= 2 * vn * ny * 0.8;
+}
+
+function update(dt) {
+  game.t += dt;
+  const b = game.ball;
+  const h = HOLES[game.idx];
+
+  if (game.state === "sunk") {
+    if (game.t - game.sunkAt > 1.1) {
+      if (game.idx + 1 < HOLES.length) loadHole(game.idx + 1);
+      else { game.state = "done"; }
+    }
+    return;
+  }
+
+  if (!b.moving) return;
+
+  // wrijving
+  const damp = Math.pow(0.5, dt * FRICTION);
+  b.vx *= damp;
+  b.vy *= damp;
+  b.x += b.vx * dt;
+  b.y += b.vy * dt;
+
+  // muren
+  if (b.x - BR < ROOM.x) { b.x = ROOM.x + BR; b.vx = Math.abs(b.vx) * 0.78; }
+  if (b.x + BR > ROOM.x + ROOM.w) { b.x = ROOM.x + ROOM.w - BR; b.vx = -Math.abs(b.vx) * 0.78; }
+  if (b.y - BR < ROOM.y) { b.y = ROOM.y + BR; b.vy = Math.abs(b.vy) * 0.78; }
+  if (b.y + BR > ROOM.y + ROOM.h) { b.y = ROOM.y + ROOM.h - BR; b.vy = -Math.abs(b.vy) * 0.78; }
+
+  for (const blk of h.blocks) hitBlock(b, blk);
+
+  // stilstand
+  if (Math.hypot(b.vx, b.vy) < 12) {
+    b.vx = 0; b.vy = 0; b.moving = false;
+    if (game.state === "moving") game.state = "aim";
+  }
+
+  // in het gaatje?
+  const dist = Math.hypot(b.x - h.hole.x, b.y - h.hole.y);
+  const speed = Math.hypot(b.vx, b.vy);
+  if (dist < 20 && speed < 520) {
+    b.moving = false; b.vx = 0; b.vy = 0;
+    game.sunk = true;
+    game.state = "sunk";
+    game.sunkAt = game.t;
+    game.scores.push(game.strokes);
+    game.total += game.strokes;
+  }
+}
+
+// -------------------------------------------------------------- teken -----
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function draw() {
+  const h = HOLES[game.idx];
+  ctx.clearRect(0, 0, W, H);
+
+  // green
+  const g = ctx.createLinearGradient(0, ROOM.y, 0, ROOM.y + ROOM.h);
+  g.addColorStop(0, "#12301f");
+  g.addColorStop(1, "#0b2417");
+  ctx.fillStyle = g;
+  roundRect(ROOM.x, ROOM.y, ROOM.w, ROOM.h, 28);
+  ctx.fill();
+  ctx.strokeStyle = "#1e4a32"; ctx.lineWidth = 6; ctx.stroke();
+
+  // maaibanen
+  ctx.strokeStyle = "rgba(255,255,255,.03)"; ctx.lineWidth = 44;
+  for (let y = ROOM.y + 70; y < ROOM.y + ROOM.h; y += 90) {
+    ctx.beginPath(); ctx.moveTo(ROOM.x + 40, y); ctx.lineTo(ROOM.x + ROOM.w - 40, y); ctx.stroke();
+  }
+
+  // blokken
+  for (const blk of h.blocks) {
+    const bg = ctx.createLinearGradient(blk.x, blk.y, blk.x, blk.y + blk.h);
+    bg.addColorStop(0, "#2b3b52");
+    bg.addColorStop(1, "#1a2534");
+    ctx.fillStyle = bg;
+    roundRect(blk.x, blk.y, blk.w, blk.h, 10); ctx.fill();
+    ctx.strokeStyle = "#3d5674"; ctx.lineWidth = 2; ctx.stroke();
+  }
+
+  // gaatje
+  const hg = ctx.createRadialGradient(h.hole.x, h.hole.y, 2, h.hole.x, h.hole.y, 22);
+  hg.addColorStop(0, "#000");
+  hg.addColorStop(1, "#0a0f14");
+  ctx.fillStyle = hg;
+  ctx.beginPath(); ctx.arc(h.hole.x, h.hole.y, 20, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = "#25402f"; ctx.lineWidth = 3; ctx.stroke();
+
+  // vlag
+  ctx.strokeStyle = "#cfe0f5"; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(h.hole.x, h.hole.y - 4); ctx.lineTo(h.hole.x, h.hole.y - 78); ctx.stroke();
+  ctx.fillStyle = "#ff5f6d";
+  ctx.beginPath();
+  ctx.moveTo(h.hole.x, h.hole.y - 78);
+  ctx.lineTo(h.hole.x + 52, h.hole.y - 64);
+  ctx.lineTo(h.hole.x, h.hole.y - 50);
+  ctx.closePath(); ctx.fill();
+
+  // bal
+  const b = game.ball;
+  const bg2 = ctx.createRadialGradient(b.x - 4, b.y - 4, 1, b.x, b.y, BR);
+  bg2.addColorStop(0, "#ffffff");
+  bg2.addColorStop(1, "#93a8c2");
+  ctx.fillStyle = bg2;
+  ctx.beginPath(); ctx.arc(b.x, b.y, BR, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = "#e8f4ff"; ctx.lineWidth = 1.5; ctx.stroke();
+
+  // richtlijn
+  if (game.drag.active && !b.moving) {
+    const dx = game.drag.x - b.x, dy = game.drag.y - b.y;
+    const power = Math.min(1, Math.hypot(dx, dy) / 260);
+    const ang = Math.atan2(dy, dx);
+    const len = 70 + power * 190;
+    ctx.strokeStyle = `hsl(${120 - power * 110} 90% 60%)`;
+    ctx.lineWidth = 6; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(b.x, b.y);
+    ctx.lineTo(b.x + Math.cos(ang) * len, b.y + Math.sin(ang) * len);
+    ctx.stroke();
+    // krachtbalk
+    ctx.fillStyle = "rgba(255,255,255,.12)";
+    roundRect(ROOM.x + 24, ROOM.y + ROOM.h - 40, 240, 14, 7); ctx.fill();
+    ctx.fillStyle = `hsl(${120 - power * 110} 90% 60%)`;
+    roundRect(ROOM.x + 24, ROOM.y + ROOM.h - 40, 240 * power, 14, 7); ctx.fill();
+  }
+
+  // HUD
+  ctx.textAlign = "left";
+  ctx.fillStyle = "#5d7a9e"; ctx.font = "600 20px system-ui";
+  ctx.fillText(`${T("HOLE", "HOLE")} ${game.idx + 1}/${HOLES.length}`, ROOM.x, 62);
+  ctx.fillStyle = "#eaf3ff"; ctx.font = "800 44px system-ui";
+  ctx.fillText(`Par ${h.par}`, ROOM.x, 108);
+
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#5d7a9e"; ctx.font = "600 20px system-ui";
+  ctx.fillText(T("STROKES", "SLAGEN"), W / 2, 62);
+  ctx.fillStyle = "#7dffb3"; ctx.font = "800 52px system-ui";
+  ctx.fillText(String(game.strokes), W / 2, 112);
+
+  ctx.textAlign = "right";
+  ctx.fillStyle = "#5d7a9e"; ctx.font = "600 20px system-ui";
+  ctx.fillText(T("TOTAL", "TOTAAL"), ROOM.x + ROOM.w, 62);
+  ctx.fillStyle = "#9fd8ff"; ctx.font = "800 44px system-ui";
+  const shown = game.total + (game.state === "sunk" ? 0 : 0);
+  ctx.fillText(String(shown), ROOM.x + ROOM.w, 108);
+
+  // cursor
+  ctx.strokeStyle = "rgba(255,255,255,.65)"; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(game.mouse.x, game.mouse.y, 9, 0, Math.PI * 2); ctx.stroke();
+
+  // overlays
+  if (game.sunk) {
+    ctx.textAlign = "center";
+    ctx.fillStyle = "rgba(4,8,14,.55)";
+    roundRect(W / 2 - 240, H / 2 - 90, 480, 180, 20); ctx.fill();
+    const names = { 1: T("Hole in one!", "Hole in one!"), 2: T("Birdie", "Birdie"),
+                    3: T("Nice", "Mooi"), 4: T("Bogey", "Bogey") };
+    const label = names[game.strokes] || T("In the hole", "In de hole");
+    ctx.fillStyle = "#7dffb3"; ctx.font = "800 54px system-ui";
+    ctx.fillText(label, W / 2, H / 2 - 10);
+    ctx.fillStyle = "#cfe0f5"; ctx.font = "600 26px system-ui";
+    ctx.fillText(`${game.strokes} ${game.strokes === 1 ? T("stroke", "slag") : T("strokes", "slagen")} · par ${h.par}`, W / 2, H / 2 + 44);
+  }
+
+  if (game.state === "done") {
+    ctx.fillStyle = "rgba(4,8,14,.86)";
+    ctx.fillRect(0, 0, W, H);
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#7dffb3"; ctx.font = "800 64px system-ui";
+    ctx.fillText(T("ROUND COMPLETE", "RONDE KLAAR"), W / 2, 210);
+    ctx.fillStyle = "#eaf3ff"; ctx.font = "700 34px system-ui";
+    const par = HOLES.reduce((a, x) => a + x.par, 0);
+    const diff = game.total - par;
+    const verdict = diff === 0 ? "par"
+      : diff > 0 ? `${diff} ${T("over par", "boven par")}`
+                  : `${-diff} ${T("under par", "onder par")}`;
+    ctx.fillText(`${game.total} ${T("strokes", "slagen")} · par ${par} (${verdict})`, W / 2, 268);
+
+    ctx.font = "600 24px system-ui";
+    for (let i = 0; i < HOLES.length; i++) {
+      const y = 340 + i * 46;
+      ctx.textAlign = "right"; ctx.fillStyle = "#9fd8ff";
+      ctx.fillText(`${T("Hole", "Hole")} ${i + 1}`, W / 2 - 30, y);
+      ctx.textAlign = "left"; ctx.fillStyle = "#cfe0f5";
+      ctx.fillText(`${game.scores[i] ?? "-"} (par ${HOLES[i].par})`, W / 2 + 30, y);
+    }
+    ctx.textAlign = "center"; ctx.fillStyle = "#ffd166"; ctx.font = "700 26px system-ui";
+    ctx.fillText(T("Press Enter for a new round", "Druk op Enter voor een nieuwe ronde"), W / 2, H - 90);
+  }
+}
+
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.033, (now - last) / 1000);
+  last = now;
+  update(dt);
+  draw();
+  requestAnimationFrame(frame);
+}
+
+// --------------------------------------------------------------- input -----
+function pos(e) {
+  const r = cv.getBoundingClientRect();
+  return {
+    x: (e.clientX - r.left) * (W / r.width),
+    y: (e.clientY - r.top) * (H / r.height),
+  };
+}
+
+cv.addEventListener("pointermove", (e) => {
+  const p = pos(e);
+  game.mouse = p;
+  if (game.drag.active) { game.drag.x = p.x; game.drag.y = p.y; }
+});
+
+cv.addEventListener("pointerdown", (e) => {
+  const p = pos(e);
+  game.mouse = p;
+  if (game.state === "done") { restart(); return; }
+  if (game.ball.moving || game.sunk) return;
+  const near = Math.hypot(p.x - game.ball.x, p.y - game.ball.y) < 120;
+  if (!near) return;
+  game.drag = { active: true, x: p.x, y: p.y };
+});
+
+cv.addEventListener("pointerup", () => {
+  if (!game.drag.active) return;
+  const b = game.ball;
+  const dx = game.drag.x - b.x, dy = game.drag.y - b.y;
+  const dist = Math.hypot(dx, dy);
+  game.drag.active = false;
+  if (dist < 18) return;
+  const power = Math.min(1, dist / 260);
+  const ang = Math.atan2(dy, dx);
+  b.vx = Math.cos(ang) * MAXPOWER * power;
+  b.vy = Math.sin(ang) * MAXPOWER * power;
+  b.moving = true;
+  game.state = "moving";
+  game.strokes += 1;
+});
+
+addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    if (game.state === "done") restart();
+    else if (!game.sunk && !game.ball.moving) { loadHole(game.idx); }
+    return;
+  }
+  if (e.key === "r" || e.key === "R") {
+    if (!game.sunk) { game.total += 0; loadHole(game.idx); }
+    return;
+  }
+  if (e.key === " ") e.preventDefault();
+});
+
+restart();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

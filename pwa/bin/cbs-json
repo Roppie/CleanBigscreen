@@ -8,7 +8,7 @@
 # Gebruik:
 #   cbs-json channels   -> [ {name, sub, color, url}, ... ]
 #   cbs-json radio      -> [ {name, sub, color, id}, ... ]
-#   cbs-json tiles      -> { "local": [...], "streaming": [...] }
+#   cbs-json tiles      -> { "local": [...], "streaming": [...], "games": [...] }
 #   cbs-json settings   -> { ... }
 #   cbs-json path       -> pad van de configuratiemap
 #
@@ -81,6 +81,7 @@ def main():
         data = {
             "local": clean(tiles.get("local", []), ("name", "desktop")),
             "streaming": clean(tiles.get("streaming", []), ("name", "desktop")),
+            "games": clean(tiles.get("games", []), ("name", "desktop")),
         }
     elif what == "settings":
         data = load("settings", {}, dict)

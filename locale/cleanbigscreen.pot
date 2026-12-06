@@ -30,3 +30,6 @@ msgstr ""
 
 msgid "Search…"
 msgstr ""
+
+msgid "Games"
+msgstr ""

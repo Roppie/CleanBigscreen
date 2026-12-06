@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Snake</title>
+<!--
+  CleanBigscreen snake — één bestand, geen internet nodig.
+  Besturing: pijltjes (of WASD) sturen, Enter start/opnieuw, spatie pauze.
+  SPDX-License-Identifier: MIT
+-->
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #05070c; overflow: hidden;
+               font-family: system-ui, "Noto Sans", sans-serif; color: #e8eef7; }
+  #wrap { height: 100%; display: grid; place-items: center; }
+  canvas { height: 96vh; width: auto; max-width: 98vw; border-radius: 18px;
+           box-shadow: 0 0 60px #0f95, 0 0 0 1px #1b2536 inset; }
+  #hint { position: fixed; left: 0; right: 0; bottom: .6vh; text-align: center;
+          font-size: 1.5vh; letter-spacing: .06em; color: #7d8ba1; }
+  kbd { background: #16202f; border: 1px solid #26364d; border-bottom-width: 2px;
+        border-radius: 5px; padding: 0 .3em; color: #cfe0f5; font: inherit; }
+</style>
+</head>
+<body>
+<div id="wrap"><canvas id="c" width="1200" height="800"></canvas></div>
+<div id="hint"></div>
+<script>
+"use strict";
+
+// Taal: ?lang= uit de URL (game-open geeft de sessietaal van KDE mee), anders
+// de browsertaal. Engels is de standaard; alleen een Nederlandse desktop krijgt
+// Nederlandse teksten.
+const LANG = ((new URLSearchParams(location.search).get("lang") || navigator.language || "en")
+  .toLowerCase().split(/[-_]/)[0]);
+const T = (en, nl) => (LANG === "nl" ? nl : en);
+document.documentElement.lang = LANG;
+
+document.getElementById("hint").innerHTML =
+  `<kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> ` + T("steer", "sturen") +
+  ` · <kbd>Enter</kbd> ` + T("restart", "opnieuw") +
+  ` · <kbd>` + T("space", "spatie") + `</kbd> ` + T("pause", "pauze");
+
+const cv = document.getElementById("c");
+const ctx = cv.getContext("2d");
+
+const CELL = 32;
+const COLS = 26;
+const ROWS = 18;
+const BOARD = { x: 184, y: 148, w: COLS * CELL, h: ROWS * CELL };
+
+const game = {
+  snake: [], dir: { x: 1, y: 0 }, next: { x: 1, y: 0 },
+  food: { x: 0, y: 0 }, score: 0,
+  best: +(localStorage.getItem("cbs-snake-best") || 0),
+  step: 0, interval: 150, state: "ready",     // ready | playing | paused | over
+  grow: 0, t: 0,
+};
+
+function start() {
+  const cy = Math.floor(ROWS / 2);
+  game.snake = [
+    { x: 6, y: cy }, { x: 5, y: cy }, { x: 4, y: cy }, { x: 3, y: cy },
+  ];
+  game.dir = { x: 1, y: 0 };
+  game.next = { x: 1, y: 0 };
+  game.score = 0;
+  game.grow = 0;
+  game.interval = 150;
+  game.step = 0;
+  game.state = "playing";
+  placeFood();
+}
+
+function placeFood() {
+  const free = [];
+  for (let y = 0; y < ROWS; y++) {
+    for (let x = 0; x < COLS; x++) {
+      if (!game.snake.some((s) => s.x === x && s.y === y)) free.push({ x, y });
+    }
+  }
+  game.food = free.length ? free[Math.floor(Math.random() * free.length)] : { x: 0, y: 0 };
+}
+
+function tick() {
+  game.dir = game.next;
+  const head = { x: game.snake[0].x + game.dir.x, y: game.snake[0].y + game.dir.y };
+
+  if (head.x < 0 || head.y < 0 || head.x >= COLS || head.y >= ROWS ||
+      game.snake.some((s) => s.x === head.x && s.y === head.y)) {
+    game.state = "over";
+    if (game.score > game.best) {
+      game.best = game.score;
+      localStorage.setItem("cbs-snake-best", String(game.best));
+    }
+    return;
+  }
+
+  game.snake.unshift(head);
+  if (head.x === game.food.x && head.y === game.food.y) {
+    game.score += 10;
+    game.grow += 1;
+    game.interval = Math.max(80, game.interval - 4);
+    placeFood();
+  }
+  if (game.grow > 0) game.grow -= 1;
+  else game.snake.pop();
+}
+
+function update(dt) {
+  game.t += dt;
+  if (game.state !== "playing") return;
+  game.step += dt * 1000;
+  while (game.step >= game.interval) {
+    game.step -= game.interval;
+    tick();
+  }
+}
+
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function draw() {
+  ctx.clearRect(0, 0, cv.width, cv.height);
+
+  // bord
+  const g = ctx.createLinearGradient(0, BOARD.y, 0, BOARD.y + BOARD.h);
+  g.addColorStop(0, "#0d1725");
+  g.addColorStop(1, "#080e18");
+  ctx.fillStyle = g;
+  roundRect(BOARD.x - 14, BOARD.y - 14, BOARD.w + 28, BOARD.h + 28, 22);
+  ctx.fill();
+  ctx.strokeStyle = "#1d3149"; ctx.lineWidth = 3; ctx.stroke();
+
+  // rasterstippen
+  ctx.fillStyle = "#122238";
+  for (let y = 0; y < ROWS; y++) {
+    for (let x = 0; x < COLS; x++) {
+      ctx.beginPath();
+      ctx.arc(BOARD.x + x * CELL + CELL / 2, BOARD.y + y * CELL + CELL / 2, 1.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // eten
+  const fx = BOARD.x + game.food.x * CELL + CELL / 2;
+  const fy = BOARD.y + game.food.y * CELL + CELL / 2;
+  const pulse = 1 + Math.sin(game.t * 6) * 0.08;
+  const rg = ctx.createRadialGradient(fx, fy, 2, fx, fy, CELL * 0.55 * pulse);
+  rg.addColorStop(0, "#ffd9d9");
+  rg.addColorStop(0.5, "#ff5f6d");
+  rg.addColorStop(1, "#7a1220");
+  ctx.fillStyle = rg;
+  ctx.beginPath(); ctx.arc(fx, fy, CELL * 0.38 * pulse, 0, Math.PI * 2); ctx.fill();
+
+  // slang
+  for (let i = game.snake.length - 1; i >= 0; i--) {
+    const s = game.snake[i];
+    const x = BOARD.x + s.x * CELL;
+    const y = BOARD.y + s.y * CELL;
+    const k = i / Math.max(1, game.snake.length - 1);
+    ctx.fillStyle = i === 0 ? "#7dffb3" : `hsl(${152 - k * 24} 72% ${58 - k * 22}%)`;
+    const pad = i === 0 ? 2 : 3;
+    roundRect(x + pad, y + pad, CELL - pad * 2, CELL - pad * 2, i === 0 ? 9 : 7);
+    ctx.fill();
+  }
+
+  // ogen
+  if (game.snake.length) {
+    const h = game.snake[0];
+    const cx = BOARD.x + h.x * CELL + CELL / 2;
+    const cy = BOARD.y + h.y * CELL + CELL / 2;
+    const ox = game.dir.x * 5, oy = game.dir.y * 5;
+    ctx.fillStyle = "#04240f";
+    for (const s of [-1, 1]) {
+      ctx.beginPath();
+      ctx.arc(cx + ox + (game.dir.x ? 0 : s * 6), cy + oy + (game.dir.y ? 0 : s * 6), 2.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // HUD
+  ctx.textAlign = "left";
+  ctx.fillStyle = "#5d7a9e"; ctx.font = "600 20px system-ui";
+  ctx.fillText("SCORE", BOARD.x, 52);
+  ctx.fillStyle = "#eaf3ff"; ctx.font = "800 56px system-ui";
+  ctx.fillText(String(game.score), BOARD.x - 2, 108);
+
+  ctx.textAlign = "right";
+  ctx.fillStyle = "#5d7a9e"; ctx.font = "600 20px system-ui";
+  ctx.fillText("BEST", BOARD.x + BOARD.w, 52);
+  ctx.fillStyle = "#9fd8ff"; ctx.font = "800 40px system-ui";
+  ctx.fillText(String(game.best), BOARD.x + BOARD.w + 2, 100);
+
+  // overlay
+  let msg = null, sub = null;
+  if (game.state === "ready") { msg = "SNAKE"; sub = T("Press Enter", "Druk op Enter"); }
+  if (game.state === "paused") { msg = T("PAUSED", "PAUZE"); sub = T("Press Space", "Druk op spatie"); }
+  if (game.state === "over") { msg = T("GAME OVER", "AFGELOPEN"); sub = `${T("Score", "Score")} ${game.score} — ${T("Press Enter", "Druk op Enter")}`; }
+  if (msg) {
+    ctx.fillStyle = "rgba(4,8,14,.72)";
+    roundRect(BOARD.x, BOARD.y - 14, BOARD.w, BOARD.h + 28, 18); ctx.fill();
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#7dffb3"; ctx.font = "800 72px system-ui";
+    ctx.fillText(msg, BOARD.x + BOARD.w / 2, BOARD.y + BOARD.h / 2 - 6);
+    if (sub) {
+      ctx.fillStyle = "#cfe0f5"; ctx.font = "600 28px system-ui";
+      ctx.fillText(sub, BOARD.x + BOARD.w / 2, BOARD.y + BOARD.h / 2 + 52);
+    }
+  }
+}
+
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  update(dt);
+  draw();
+  requestAnimationFrame(frame);
+}
+
+const DIRS = {
+  ArrowUp: { x: 0, y: -1 }, ArrowDown: { x: 0, y: 1 },
+  ArrowLeft: { x: -1, y: 0 }, ArrowRight: { x: 1, y: 0 },
+  w: { x: 0, y: -1 }, s: { x: 0, y: 1 }, a: { x: -1, y: 0 }, d: { x: 1, y: 0 },
+};
+
+addEventListener("keydown", (e) => {
+  const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  if (k in DIRS || [" ", "Enter"].includes(k)) e.preventDefault();
+
+  if (k === "Enter") {
+    if (game.state !== "playing") start();
+    return;
+  }
+  if (k === " ") {
+    if (game.state === "playing") game.state = "paused";
+    else if (game.state === "paused") game.state = "playing";
+    return;
+  }
+  const d = DIRS[k];
+  if (!d || game.state !== "playing") return;
+  // 180° draaien mag niet
+  if (d.x === -game.dir.x && d.y === -game.dir.y) return;
+  game.next = d;
+});
+
+start();
+game.state = "ready";
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

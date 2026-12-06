@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Mini golf
+Name[nl]=Minigolf
+Comment=CleanBigscreen — minigolf, aim with the airmouse
+Comment[nl]=CleanBigscreen — minigolf, richten met de airmouse
+Exec=@BIN@/game-open minigolf
+Icon=game-minigolf
+StartupWMClass=webapp-game
+Terminal=false
+Categories=Game;SportsGame;

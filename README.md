@@ -28,6 +28,11 @@ your country's edition.
 | ![Free streaming](docs/screenshots/02-streaming-en.jpg) | ![Live tv](docs/screenshots/03-live-tv-en.jpg) |
 | ![Radio player, Dutch](docs/screenshots/07-radio-player-nl.jpg) | ![Radio player, English](docs/screenshots/04-radio-player.jpg) |
 
+| | |
+|---|---|
+| ![Games row](docs/screenshots/10-games-en.jpg) | ![Pinball](docs/screenshots/11-pinball-en.jpg) |
+| ![Snake](docs/screenshots/12-snake-en.jpg) | ![Mini golf](docs/screenshots/13-minigolf-en.jpg) |
+
 ![Sidebar with navigation](docs/screenshots/05-sidebar-en.jpg)
 
 *Screenshots from the actual box. The "Continue watching" row is what the app is
@@ -42,6 +47,7 @@ is in the [language section](#language-i18n).*
 | **Continue watching / New** | Rows with resumable films and episodes, and new episodes, from every source below (`verderkijken-json`, `nieuw-json`) |
 | **Local streaming** | Tiles for VRT MAX, VTM GO, Play, WTV, RTBF Auvio (their own `.desktop` launchers) |
 | **Free streaming** | Plex, ARTE, wedotv, NASA+, Internet Archive, Filmzie, Rakuten Viki, Nick Jr., Cartoon Network |
+| **Games** | Pinball, Snake and Mini golf — three self-written HTML5 games that work with a remote or airmouse, no network, no ads |
 | **Live tv** | Channel picker with 19 channels from `config/channels.json` (VRT, VTM, Sporza, …) |
 | **Radio** | 16 stations from `config/radio.json`, with a full-screen player and 6 visualisations |
 | **Search** | Plasma's own search overlay (apps + web results) |
@@ -62,6 +68,51 @@ The QML is a **user override** of `org.kde.bigscreen.homescreen`: your system
 stays stock Plasma Bigscreen, only the homescreen plasmoid is replaced.
 Everything CleanBigscreen touches lives in your own `$HOME`; nothing goes into
 `/etc` (except the packages your distro installs).
+
+## Games
+
+Three small games are included, written from scratch because native Linux games
+did not behave on a TV: an SDL pinball opened a 427x320 window on Wayland (and
+its X11 video driver is not available), the KDE games were not installed, and
+the web portals that offer these games come with ads and cookie walls. So these
+are plain HTML5 canvas games: one file each, no network, no ads, no tracking.
+
+| Game | Controls |
+|---|---|
+| **Pinball** | `←` `→` flippers, `Enter`/`Space` launches the ball, `N` new game |
+| **Snake** | arrows (or WASD) to steer, `Enter` start/restart, `Space` pause |
+| **Mini golf** | drag from the ball with the airmouse (or a finger on a touch screen) to aim: the longer the drag, the harder the shot. `Enter` next hole, `R` replay the hole |
+
+![Mini golf](docs/screenshots/13-minigolf-en.jpg)
+
+* **Offline and identical everywhere.** `pwa/games/*.html` is one self-contained
+  file per game (`requestAnimationFrame`, canvas 2D, `localStorage` for the best
+  score). No CDN, no fonts to download — the same files run on x86_64 and on a
+  Raspberry Pi.
+* **Remote and airmouse first.** Nothing needs a mouse pointer except mini golf,
+  and nothing needs a keyboard shortcut that a TV remote cannot send. Big
+  targets, big text, no menus.
+* **One window at a time.** `game-open <game>` starts the game in kiosk Chromium
+  in its own profile (`~/.local/share/webapps/games`), so it never fights with
+  the streaming web apps. A playing radio keeps playing; another TV app is closed
+  first.
+* **Language.** The games follow the desktop language like the rest of the UI:
+  `game-open` adds `?lang=nl-NL` (or whatever the session is) to the page and the
+  game picks it up, falling back to `navigator.language`. English is the default.
+* **Tiles.** The row comes from `config/tiles.json`:
+
+```json
+"games": [
+  { "name": "Pinball",   "icon": "game-pinball",  "desktop": "Game-Pinball.desktop" },
+  { "name": "Snake",     "icon": "game-snake",    "desktop": "Game-Snake.desktop" },
+  { "name": "Mini golf", "icon": "game-minigolf", "desktop": "Game-Minigolf.desktop" }
+]
+```
+
+Adding your own game is the same as adding a web app: drop
+`pwa/games/mygame.html` and `desktop-files/Game-Mygame.desktop.in` with
+`Exec=@BIN@/game-open mygame`, add an icon in `icons/`, run
+`./install.sh --update` and add the tile to `config/tiles.json`.
 
 ## Install
 
@@ -120,7 +171,8 @@ puts them back.
 
 ```
 ~/.local/share/cleanbigscreen/         checkout (+ generated/, app icons)
-~/.local/bin/{webapp-open,radio-open,cbs-json,verderkijken-json,nieuw-json,…}
+~/.local/share/cleanbigscreen/pwa/games/   the three HTML5 games
+~/.local/bin/{webapp-open,radio-open,game-open,cbs-json,verderkijken-json,nieuw-json,…}
 ~/.config/cleanbigscreen/              → config/ from the repo
 ~/.local/share/plasma/plasmoids/org.kde.bigscreen.homescreen
 ~/.local/share/plasma/plasmoids/org.cleanbigscreen.verderkijken
@@ -137,7 +189,7 @@ Everything region-specific lives in JSON, not in QML:
 |---|---|
 | `config/channels.json` | live tv channels: `name`, `sub`, `color`, `url` |
 | `config/radio.json` | radio stations: `id`, `name`, `sub`, `color`, `stream` |
-| `config/tiles.json` | tiles per row (`local`, `streaming`): `name`, `icon`, `desktop` |
+| `config/tiles.json` | tiles per row (`local`, `streaming`, `games`): `name`, `icon`, `desktop` |
 | `config/settings.json` | priorities, limits, refresh interval, extra Chromium flags |
 
 Adding a channel is one line:
@@ -205,7 +257,7 @@ compiled into `~/.local/share/locale/nl/LC_MESSAGES/cleanbigscreen.mo`.
 * Any other language → English (until someone adds a `<lang>.po`; PRs welcome).
 
 Every string CleanBigscreen itself adds is listed in
-`locale/cleanbigscreen.pot` (8 strings: rows, tiles, search placeholder).
+`locale/cleanbigscreen.pot` (9 strings: rows, tiles, search placeholder).
 
 The **web apps and the radio player** follow the session language too. Chromium
 remembers its language in the profile, so without help a web app stayed in the
@@ -218,9 +270,13 @@ file:///…/radio-player.generated.html?lang=nl-NL   # the radio player
 ```
 
 The radio player reads that `?lang=` parameter and falls back to
-`navigator.language` in a normal browser. Chromium's "translate this page?"
-bubble is disabled (`--disable-features=Translate`), so nothing is ever
-translated behind your back.
+`navigator.language` in a normal browser; the games do the same (`?lang=` on the
+game URL). Chromium's "translate this page?" bubble never appears: the flag
+`--disable-features=Translate,TranslateUI` is passed, and on distributions whose
+Chromium wrapper already adds its own `--disable-features` (Fedora/Nobara) the
+translation offer is also switched off in the profile itself
+(`translate.enabled=false`, via `cbs_chromium_disable_translate` in
+`chromium-lib.sh`). Nothing is ever translated behind your back.
 
 Channel names and subtitles are **data**, not UI: they come from
 `config/channels.json` and `config/radio.json` and stay exactly as you type them.

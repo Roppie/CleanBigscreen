@@ -87,6 +87,7 @@ FocusScope {
                 const cfg = JSON.parse(data["stdout"] || "{}")
                 root.fillTileModel(localModel, cfg.local)
                 root.fillTileModel(streamingModel, cfg.streaming)
+                root.fillTileModel(gamesModel, cfg.games)
             } catch (e) {
                 console.warn("LauncherHome: tiles.json onleesbaar:", e)
             }
@@ -120,6 +121,16 @@ FocusScope {
         // YouTube-livestreams van de zenders zelf werken wel.
         ListElement { name: "Nick Jr."; iconName: "webapp-nick-jr"; appId: "WebApp-NickJr.desktop" }
         ListElement { name: "Cartoon Network"; iconName: "webapp-cartoon-network"; appId: "WebApp-CartoonNetwork.desktop" }
+    }
+
+    // De drie meegeleverde spellen (pwa/games, kiosk-Chromium via game-open).
+    // Ze zijn bewust klein en toetsenbord/airmouse-vriendelijk: flippers met
+    // twee pijltjes, snake met de pijltjes, minigolf met de airmouse.
+    ListModel {
+        id: gamesModel
+        ListElement { name: "Pinball"; iconName: "game-pinball"; appId: "Game-Pinball.desktop" }
+        ListElement { name: "Snake"; iconName: "game-snake"; appId: "Game-Snake.desktop" }
+        ListElement { name: "Mini golf"; iconName: "game-minigolf"; appId: "Game-Minigolf.desktop" }
     }
 
     ColumnLayout {
@@ -277,6 +288,31 @@ FocusScope {
             }
 
             navigationUp: localView
+            navigationDown: cbsGamesView
+        }
+
+        // ---- sectie "Games": de eigen spellen uit pwa/games. Zelfde tegel- en
+        // focusgedrag; game-open start ze in een eigen Chromium-profiel.
+        DelegateListView {
+            id: cbsGamesView
+            property var currentViewUpwards: visible ? cbsGamesView : streamingView.currentViewUpwards
+            property var currentViewDownwards: visible ? cbsGamesView : recentView.currentViewDownwards
+
+            title: i18nd("cleanbigscreen", "Games")
+            visible: count > 0
+            currentIndex: 0
+            onActiveFocusChanged: if (activeFocus)
+                launcherHomeColumn.currentSection = cbsGamesView
+
+            model: gamesModel
+
+            delegate: Delegates.StreamingDelegate {
+                text: model.name || ""
+                icon.name: model.iconName || ""
+                storageId: model.appId || ""
+            }
+
+            navigationUp: streamingView
             navigationDown: recentView.currentViewDownwards
         }
 
@@ -323,14 +359,14 @@ FocusScope {
                 text: model.display
             }
 
-            navigationUp: streamingView
+            navigationUp: cbsGamesView
             navigationDown: appsView.currentViewDownwards
         }
 
         DelegateListView {
             id: appsView
             property var currentViewUpwards: visible ? appsView : recentView.currentViewUpwards
-            property var currentViewDownwards: visible ? appsView : gamesView.currentViewDownwards
+            property var currentViewDownwards: visible ? appsView : appGamesView.currentViewDownwards
 
             title: i18n("Applications")
             visible: count > 0
@@ -353,13 +389,13 @@ FocusScope {
             }
 
             navigationUp: recentView.currentViewUpwards
-            navigationDown: gamesView.currentViewDownwards
+            navigationDown: appGamesView.currentViewDownwards
         }
 
         DelegateListView {
-            id: gamesView
-            property var currentViewUpwards: visible ? gamesView : appsView.currentViewUpwards
-            property var currentViewDownwards: visible ? gamesView : null
+            id: appGamesView
+            property var currentViewUpwards: visible ? appGamesView : appsView.currentViewUpwards
+            property var currentViewDownwards: visible ? appGamesView : null
 
             title: i18n("Games")
             visible: count > 0
@@ -375,7 +411,7 @@ FocusScope {
             currentIndex: 0
             focus: visible && (appsView.currentViewUpwards === root.navigationUp)
             onActiveFocusChanged: if (activeFocus)
-                launcherHomeColumn.currentSection = gamesView
+                launcherHomeColumn.currentSection = appGamesView
             delegate: Delegates.AppDelegate {
                 property var modelData: typeof model !== "undefined" ? model : null
             }

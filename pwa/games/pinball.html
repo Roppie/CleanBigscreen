@@ -1,0 +1,385 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pinball</title>
+<!--
+  CleanBigscreen pinball — één bestand, geen externe bestanden of internet.
+  Besturing: ← → flippers, Enter/Space lanceert het balletje, Esc sluit niets
+  (gebruik Meta/Home van de afstandsbediening om terug te gaan).
+  SPDX-License-Identifier: MIT
+-->
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #05070c; overflow: hidden;
+               font-family: system-ui, "Noto Sans", sans-serif; color: #e8eef7; }
+  #wrap { height: 100%; display: grid; place-items: center; }
+  canvas { height: 96vh; width: auto; max-width: 98vw; image-rendering: auto;
+           border-radius: 18px; box-shadow: 0 0 60px #0af3, 0 0 0 1px #1b2536 inset; }
+  #hint { position: fixed; left: 0; right: 0; bottom: .6vh; text-align: center;
+          font-size: 1.5vh; letter-spacing: .06em; color: #7d8ba1; }
+  kbd { background: #16202f; border: 1px solid #26364d; border-bottom-width: 2px;
+        border-radius: 5px; padding: 0 .3em; color: #cfe0f5; font: inherit; }
+</style>
+</head>
+<body>
+<div id="wrap"><canvas id="c" width="860" height="900"></canvas></div>
+<div id="hint"></div>
+<script>
+"use strict";
+
+// Taal: ?lang= uit de URL (game-open geeft de sessietaal van KDE mee), anders
+// de browsertaal. Engels is de standaard; alleen een Nederlandse desktop krijgt
+// Nederlandse teksten.
+const LANG = ((new URLSearchParams(location.search).get("lang") || navigator.language || "en")
+  .toLowerCase().split(/[-_]/)[0]);
+const T = (en, nl) => (LANG === "nl" ? nl : en);
+document.documentElement.lang = LANG;
+
+document.getElementById("hint").innerHTML =
+  `<kbd>←</kbd> <kbd>→</kbd> ` + T("flippers", "flippers") +
+  ` · <kbd>Enter</kbd> ` + T("launch", "lanceren") +
+  ` · <kbd>N</kbd> ` + T("new game", "nieuw spel");
+
+const cv = document.getElementById("c");
+const ctx = cv.getContext("2d");
+
+// ---------------------------------------------------------------- tabel ----
+const FIELD = { x: 24, y: 24, w: 560, h: 852 };  // speelveld
+const PANEL = { x: 608, y: 24, w: 228, h: 852 }; // scorebord
+const R = 12;                                    // balstraal
+const GRAVITY = 1750;                            // px/s²
+
+const BUMPERS = [
+  { x: 175, y: 300, r: 30, score: 100 },
+  { x: 305, y: 230, r: 30, score: 150 },
+  { x: 435, y: 300, r: 30, score: 100 },
+];
+const TARGETS = [                                // kleine blokjes tegen de wand
+  { x: 60,  y: 150, w: 70, h: 12, score: 50, hit: false },
+  { x: 500, y: 150, w: 70, h: 12, score: 50, hit: false },
+  { x: 60,  y: 470, w: 60, h: 12, score: 50, hit: false },
+  { x: 510, y: 470, w: 60, h: 12, score: 50, hit: false },
+];
+
+// flippers: pivot, lengte, rusthoek en actieve hoek (radialen, 0 = rechts)
+const FLIPPERS = [
+  { pivot: { x: 205, y: 790 }, len: 95, rest: 0.42, up: -0.30, cur: 0.42, dir: 1, key: "ArrowLeft" },
+  { pivot: { x: 405, y: 790 }, len: 95, rest: Math.PI - 0.42, up: Math.PI + 0.30, cur: Math.PI - 0.42, dir: -1, key: "ArrowRight" },
+];
+
+// schuine onderkanten naar de drain
+const SLANTS = [
+  { a: { x: FIELD.x, y: 690 }, b: { x: 215, y: 800 } },
+  { a: { x: FIELD.x + FIELD.w, y: 690 }, b: { x: 395, y: 800 } },
+];
+
+const state = {
+  ball: { x: 305, y: 760, vx: 0, vy: 0, alive: false },
+  score: 0, best: +(localStorage.getItem("cbs-pinball-best") || 0),
+  balls: 3, message: "Press Enter", flash: 0, t: 0,
+};
+
+function resetBall() {
+  state.ball = { x: 305, y: 760, vx: 0, vy: 0, alive: false };
+  state.message = T("Press Enter", "Druk op Enter");
+}
+
+function launch() {
+  if (state.ball.alive) return;
+  state.ball.alive = true;
+  state.ball.vx = (Math.random() - 0.5) * 260;
+  state.ball.vy = -1250;
+  state.message = "";
+}
+
+function newGame() {
+  state.score = 0;
+  state.balls = 3;
+  for (const t of TARGETS) t.hit = false;
+  resetBall();
+}
+
+// ------------------------------------------------------------- wiskunde ----
+function closestOnSegment(px, py, ax, ay, bx, by) {
+  const dx = bx - ax, dy = by - ay;
+  const len2 = dx * dx + dy * dy || 1;
+  let t = ((px - ax) * dx + (py - ay) * dy) / len2;
+  t = Math.max(0, Math.min(1, t));
+  return { x: ax + t * dx, y: ay + t * dy, t };
+}
+
+function bounceOffCircle(b, cx, cy, cr, boost) {
+  const dx = b.x - cx, dy = b.y - cy;
+  const d = Math.hypot(dx, dy);
+  if (d > cr + R || d === 0) return false;
+  const nx = dx / d, ny = dy / d;
+  const overlap = cr + R - d;
+  b.x += nx * overlap; b.y += ny * overlap;
+  const vn = b.vx * nx + b.vy * ny;
+  b.vx -= 2 * vn * nx; b.vy -= 2 * vn * ny;
+  b.vx *= 0.98; b.vy *= 0.98;
+  if (boost) { b.vx += nx * boost; b.vy += ny * boost; }
+  return true;
+}
+
+function bounceOffSegment(b, ax, ay, bx, by, restitution = 0.78) {
+  const c = closestOnSegment(b.x, b.y, ax, ay, bx, by);
+  const dx = b.x - c.x, dy = b.y - c.y;
+  const d = Math.hypot(dx, dy);
+  if (d > R || d === 0) return false;
+  const nx = dx / d, ny = dy / d;
+  const overlap = R - d;
+  b.x += nx * overlap; b.y += ny * overlap;
+  const vn = b.vx * nx + b.vy * ny;
+  if (vn < 0) { b.vx -= (1 + restitution) * vn * nx; b.vy -= (1 + restitution) * vn * ny; }
+  return true;
+}
+
+function bounceOffRect(b, r) {
+  const cx = Math.max(r.x, Math.min(b.x, r.x + r.w));
+  const cy = Math.max(r.y, Math.min(b.y, r.y + r.h));
+  const dx = b.x - cx, dy = b.y - cy;
+  const d = Math.hypot(dx, dy);
+  if (d > R) return false;
+  if (d === 0) { b.vy = -Math.abs(b.vy); return true; }
+  const nx = dx / d, ny = dy / d;
+  b.x += nx * (R - d); b.y += ny * (R - d);
+  const vn = b.vx * nx + b.vy * ny;
+  b.vx -= 2 * vn * nx; b.vy -= 2 * vn * ny;
+  return true;
+}
+
+// --------------------------------------------------------------- update ----
+const keys = new Set();
+
+function flipperTip(f) {
+  return { x: f.pivot.x + Math.cos(f.cur) * f.len, y: f.pivot.y + Math.sin(f.cur) * f.len };
+}
+
+function update(dt) {
+  state.t += dt;
+  // flippers aansturen
+  for (const f of FLIPPERS) {
+    const target = keys.has(f.key) ? f.up : f.rest;
+    const before = f.cur;
+    const speed = 14 * dt * 1.9;
+    f.cur += Math.max(-speed, Math.min(speed, target - f.cur));
+    f.omega = (f.cur - before) / Math.max(dt, 1e-4);
+  }
+
+  const b = state.ball;
+  if (!b.alive) return;
+
+  b.vy += GRAVITY * dt;
+  b.vx *= 0.999;
+  b.x += b.vx * dt;
+  b.y += b.vy * dt;
+
+  // wanden
+  if (b.x - R < FIELD.x) { b.x = FIELD.x + R; b.vx = Math.abs(b.vx) * 0.86; }
+  if (b.x + R > FIELD.x + FIELD.w) { b.x = FIELD.x + FIELD.w - R; b.vx = -Math.abs(b.vx) * 0.86; }
+  if (b.y - R < FIELD.y) { b.y = FIELD.y + R; b.vy = Math.abs(b.vy) * 0.78; }
+
+  // bumpers
+  for (const bm of BUMPERS) {
+    if (bounceOffCircle(b, bm.x, bm.y, bm.r, 420)) {
+      state.score += bm.score;
+      state.flash = 0.18;
+    }
+  }
+
+  // targets
+  for (const t of TARGETS) {
+    if (bounceOffRect(b, t) && !t.hit) {
+      t.hit = true;
+      state.score += t.score;
+      state.flash = 0.12;
+    }
+  }
+
+  // schuine randen + flippers
+  for (const s of SLANTS) bounceOffSegment(b, s.a.x, s.a.y, s.b.x, s.b.y, 0.7);
+
+  for (const f of FLIPPERS) {
+    const tip = flipperTip(f);
+    const c = closestOnSegment(b.x, b.y, f.pivot.x, f.pivot.y, tip.x, tip.y);
+    const dx = b.x - c.x, dy = b.y - c.y;
+    const d = Math.hypot(dx, dy);
+    const thick = R + 9;
+    if (d < thick && d > 0) {
+      const nx = dx / d, ny = dy / d;
+      b.x += nx * (thick - d); b.y += ny * (thick - d);
+      b.vx += nx * 260;
+      b.vy += ny * 260;
+      // meeslepen met de flipper: hoe sneller hij omhoog klapt, hoe harder
+      const vtip = Math.abs(f.omega) * f.len;
+      b.vx += nx * vtip * 1.15;
+      b.vy += ny * vtip * 1.15;
+      if (b.vy < -1400) b.vy = -1400;
+    }
+  }
+
+  // drain
+  if (b.y > FIELD.y + FIELD.h + 40) {
+    state.balls -= 1;
+    if (state.balls <= 0) {
+      state.ball.alive = false;
+      if (state.score > state.best) {
+        state.best = state.score;
+        localStorage.setItem("cbs-pinball-best", String(state.best));
+      }
+      state.message = T("Game over — Enter", "Afgelopen — Enter");
+    } else {
+      resetBall();
+    }
+  }
+}
+
+// ---------------------------------------------------------------- teken ----
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function draw() {
+  ctx.clearRect(0, 0, cv.width, cv.height);
+
+  // speelveld
+  const g = ctx.createLinearGradient(0, FIELD.y, 0, FIELD.y + FIELD.h);
+  g.addColorStop(0, "#101a2b");
+  g.addColorStop(0.55, "#0b1320");
+  g.addColorStop(1, "#070d17");
+  ctx.fillStyle = g;
+  roundRect(FIELD.x, FIELD.y, FIELD.w, FIELD.h, 26);
+  ctx.fill();
+  ctx.strokeStyle = "#1f3350"; ctx.lineWidth = 4; ctx.stroke();
+
+  // decoratieve banen
+  ctx.strokeStyle = "#16263c"; ctx.lineWidth = 2;
+  for (let i = 0; i < 4; i++) {
+    ctx.beginPath();
+    ctx.arc(305, 300, 90 + i * 45, Math.PI * 0.15, Math.PI * 0.85, true);
+    ctx.stroke();
+  }
+
+  // targets
+  for (const t of TARGETS) {
+    ctx.fillStyle = t.hit ? "#243447" : "#39d0ff";
+    ctx.globalAlpha = t.hit ? 0.5 : 1;
+    roundRect(t.x, t.y, t.w, t.h, 4); ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+
+  // bumpers
+  for (const bm of BUMPERS) {
+    const pulse = 1 + Math.sin(state.t * 4 + bm.x) * 0.03;
+    const rg = ctx.createRadialGradient(bm.x, bm.y, 4, bm.x, bm.y, bm.r * pulse);
+    rg.addColorStop(0, "#ffe9a8");
+    rg.addColorStop(0.5, "#f0a63c");
+    rg.addColorStop(1, "#8a4a12");
+    ctx.fillStyle = rg;
+    ctx.beginPath(); ctx.arc(bm.x, bm.y, bm.r * pulse, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "#ffd479"; ctx.lineWidth = 3; ctx.stroke();
+    ctx.fillStyle = "#1b1206"; ctx.font = "bold 16px system-ui"; ctx.textAlign = "center";
+    ctx.fillText(String(bm.score), bm.x, bm.y + 6);
+  }
+
+  // schuine randen
+  ctx.strokeStyle = "#2b3f5c"; ctx.lineWidth = 8; ctx.lineCap = "round";
+  for (const s of SLANTS) {
+    ctx.beginPath(); ctx.moveTo(s.a.x, s.a.y); ctx.lineTo(s.b.x, s.b.y); ctx.stroke();
+  }
+
+  // flippers
+  for (const f of FLIPPERS) {
+    const tip = flipperTip(f);
+    ctx.strokeStyle = keys.has(f.key) ? "#ffd166" : "#7fe1ff";
+    ctx.lineWidth = 18; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(f.pivot.x, f.pivot.y); ctx.lineTo(tip.x, tip.y); ctx.stroke();
+    ctx.strokeStyle = "#0a1622"; ctx.lineWidth = 6;
+    ctx.beginPath(); ctx.moveTo(f.pivot.x, f.pivot.y); ctx.lineTo(tip.x, tip.y); ctx.stroke();
+  }
+
+  // bal
+  const b = state.ball;
+  if (b.alive) {
+    const bg = ctx.createRadialGradient(b.x - 4, b.y - 4, 1, b.x, b.y, R);
+    bg.addColorStop(0, "#ffffff");
+    bg.addColorStop(1, "#8ea6c4");
+    ctx.fillStyle = bg;
+    ctx.beginPath(); ctx.arc(b.x, b.y, R, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "#dff1ff"; ctx.lineWidth = 1.5; ctx.stroke();
+  } else {
+    ctx.fillStyle = "#9fb3cc";
+    ctx.beginPath(); ctx.arc(b.x, b.y, R, 0, Math.PI * 2); ctx.fill();
+  }
+
+  // scorebord
+  ctx.fillStyle = "#0a111c";
+  roundRect(PANEL.x, PANEL.y, PANEL.w, PANEL.h, 26); ctx.fill();
+  ctx.strokeStyle = "#1f3350"; ctx.lineWidth = 4; ctx.stroke();
+
+  ctx.textAlign = "left";
+  ctx.fillStyle = "#5d7a9e";
+  ctx.font = "600 18px system-ui";
+  ctx.fillText("SCORE", PANEL.x + 26, PANEL.y + 52);
+  ctx.fillStyle = "#eaf3ff"; ctx.font = "800 52px system-ui";
+  ctx.fillText(String(state.score), PANEL.x + 24, PANEL.y + 108);
+
+  ctx.fillStyle = "#5d7a9e"; ctx.font = "600 18px system-ui";
+  ctx.fillText("BEST", PANEL.x + 26, PANEL.y + 176);
+  ctx.fillStyle = "#9fd8ff"; ctx.font = "700 32px system-ui";
+  ctx.fillText(String(state.best), PANEL.x + 24, PANEL.y + 214);
+
+  ctx.fillStyle = "#5d7a9e"; ctx.font = "600 18px system-ui";
+  ctx.fillText(T("BALLS", "BALLEN"), PANEL.x + 26, PANEL.y + 282);
+  for (let i = 0; i < state.balls; i++) {
+    ctx.beginPath();
+    ctx.arc(PANEL.x + 40 + i * 40, PANEL.y + 322, 13, 0, Math.PI * 2);
+    ctx.fillStyle = "#dff1ff"; ctx.fill();
+  }
+
+  if (state.message) {
+    ctx.textAlign = "center";
+    ctx.fillStyle = "rgba(6,10,18,.78)";
+    roundRect(PANEL.x + 14, PANEL.y + 420, PANEL.w - 28, 92, 14); ctx.fill();
+    ctx.fillStyle = "#ffd166"; ctx.font = "700 24px system-ui";
+    ctx.fillText(state.message, PANEL.x + PANEL.w / 2, PANEL.y + 476);
+  }
+}
+
+// ---------------------------------------------------------------- loop -----
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.032, (now - last) / 1000);
+  last = now;
+  update(dt);
+  draw();
+  requestAnimationFrame(frame);
+}
+
+addEventListener("keydown", (e) => {
+  if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", " ", "Enter"].includes(e.key)) e.preventDefault();
+  keys.add(e.key);
+  if (e.key === "Enter" || e.key === " ") {
+    if (state.balls <= 0 || state.message.startsWith("Game over")) newGame();
+    else launch();
+  }
+  if (e.key === "n" || e.key === "N") newGame();
+});
+addEventListener("keyup", (e) => keys.delete(e.key));
+addEventListener("blur", () => keys.clear());
+
+newGame();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

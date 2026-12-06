@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Snake
+Comment=CleanBigscreen — classic snake with the arrow keys
+Comment[nl]=CleanBigscreen — klassiek slangenspel met de pijltjestoetsen
+Exec=@BIN@/game-open snake
+Icon=game-snake
+StartupWMClass=webapp-game
+Terminal=false
+Categories=Game;ArcadeGame;
