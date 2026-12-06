@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="logo.svg" alt="CleanBigscreen" width="360">
+</p>
+
 # CleanBigscreen
 
 **Plasma Bigscreen as a living-room TV box.** One `install.sh` turns a fresh

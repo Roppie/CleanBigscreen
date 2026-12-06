@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 400" width="512" height="400">
+  <defs>
+    <filter id="darkmode-glow" x="-15%" y="-15%" width="130%" height="130%">
+      <feDropShadow dx="0" dy="0" stdDeviation="5" flood-color="#ffffff" flood-opacity="0.75" />
+    </filter>
+  </defs>
+
+  <g filter="url(#darkmode-glow)">
+    
+    <rect x="96" y="36" width="320" height="196" rx="22" fill="none" stroke="#1A1A1A" stroke-width="18" />
+    <rect x="230" y="232" width="52" height="22" fill="#1A1A1A" />
+    <rect x="176" y="250" width="160" height="14" rx="7" fill="#1A1A1A" />
+
+    
+    <polyline points="234,76 296,112 234,148" fill="none" stroke="#22C55E" stroke-width="14" stroke-linejoin="round" stroke-linecap="round" />
+    <line x1="234" y1="76" x2="234" y2="148" stroke="#F26444" stroke-width="14" stroke-linecap="round" />
+
+    
+    <circle cx="216" cy="188" r="13" fill="#22C55E" />
+    <circle cx="256" cy="188" r="13" fill="#F59E0B" />
+    <circle cx="296" cy="188" r="13" fill="#F26444" />
+
+    
+    <text x="256" y="342" text-anchor="middle" font-family="system-ui, -apple-system, &#39;Segoe UI&#39;, Roboto, Ubuntu, sans-serif" font-weight="700" font-size="56" letter-spacing="-1">
+      <tspan fill="#F26444">Clean</tspan><tspan fill="#1A1A1A">Bigscreen</tspan>
+    </text>
+  </g>
+</svg>
