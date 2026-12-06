@@ -1099,6 +1099,20 @@ function drawPlungerGauge() {
   ctx.restore();
 }
 
+// Tekst over meerdere regels, zodat een lange melding nooit buiten het
+// scorebord loopt ("Houd Enter vast om te laden" paste niet op één regel).
+function wrapText(text, cx, y, maxW, lineH) {
+  const words = String(text).split(" ");
+  let line = "", lines = [];
+  for (const w of words) {
+    const test = line ? line + " " + w : w;
+    if (ctx.measureText(test).width > maxW && line) { lines.push(line); line = w; }
+    else line = test;
+  }
+  if (line) lines.push(line);
+  lines.forEach((l, i) => ctx.fillText(l, cx, y + i * lineH));
+}
+
 function drawPops() {
   for (const p of state.pops) {
     const k = p.life / p.max;
@@ -1213,7 +1227,7 @@ function drawPanel() {
     ctx.fillStyle = "rgba(255,209,102,.10)";
     roundRect(PANEL.x + 14, by, PANEL.w - 28, 96, 14); ctx.fill();
     ctx.fillStyle = "#ffd166"; ctx.font = "700 16px system-ui";
-    ctx.fillText(state.message, PANEL.x + PANEL.w / 2, by + 44);
+    wrapText(state.message, PANEL.x + PANEL.w / 2, by + 42, PANEL.w - 44, 22);
   }
 
   // instructiekaart, zoals het kaartje in de hoek van een echte kast
