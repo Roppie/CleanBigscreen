@@ -1518,7 +1518,10 @@ wallpaper (`cbs_games_background` in `chromium-lib.sh`):
   (last occurrence wins, because the file has a block per containments);
 * a wallpaper *package* is a directory, so then the first jpg/png/webp inside it
   is used;
-* `convert` (ImageMagick) resizes to 640x360, centre-crops and blurs (`-blur 0x7`);
+* `convert` (ImageMagick) resizes to 640x360, centre-crops and blurs (`-blur 0x4`)
+  and lifts brightness/saturation (`-modulate 130,150`) — the first version only
+  blurred, but the default Nobara wallpaper is so dark that the result was an
+  invisible dark smudge on the TV; now the colour of the background still reads;
 * the result is cached in `~/.cache/cleanbigscreen/games-background.jpg` and
   only rebuilt when the source is newer;
 * no config, no file, no ImageMagick → nothing is passed and the game keeps its

@@ -159,8 +159,10 @@ cbs_games_background() {
     out="$cache/games-background.jpg"
     mkdir -p "$cache" 2>/dev/null || return 1
     if [ ! -f "$out" ] || [ "$img" -nt "$out" ]; then
+        # wazig + opgehaald in helderheid/verzadiging: veel Plasma-achtergronden
+        # zijn erg donker en zouden achter het donkere spel helemaal wegvallen
         convert "$img" -resize 640x360^ -gravity center -extent 640x360 \
-                -blur 0x7 -quality 82 "$out" 2>/dev/null || return 1
+                -blur 0x4 -modulate 130,150 -quality 82 "$out" 2>/dev/null || return 1
     fi
     [ -f "$out" ] && printf '%s\n' "$out"
 }
