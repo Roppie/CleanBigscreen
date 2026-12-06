@@ -21,16 +21,16 @@
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; background: #05070c; overflow: hidden;
+  html, body { margin: 0; height: 100%; background: #07040e; overflow: hidden;
                font-family: system-ui, "Noto Sans", sans-serif; color: #e8eef7;
                cursor: none; }
   #wrap { height: 100%; display: grid; place-items: center; }
   canvas { height: 96vh; width: auto; max-width: 98vw; border-radius: 18px;
-           box-shadow: 0 0 60px #0a95, 0 0 0 1px #1b2536 inset; }
+           box-shadow: 0 0 60px #7a45c95, 0 0 0 1px #3a2154 inset; }
   #hint { position: fixed; left: 0; right: 0; bottom: .6vh; text-align: center;
-          font-size: 1.5vh; letter-spacing: .06em; color: #7d8ba1; }
-  kbd { background: #16202f; border: 1px solid #26364d; border-bottom-width: 2px;
-        border-radius: 5px; padding: 0 .3em; color: #cfe0f5; font: inherit; }
+          font-size: 1.5vh; letter-spacing: .06em; color: #a08cc0; }
+  kbd { background: #1d1230; border: 1px solid #402a60; border-bottom-width: 2px;
+        border-radius: 5px; padding: 0 .3em; color: #efd9ff; font: inherit; }
 </style>
 </head>
 <body>
@@ -51,7 +51,7 @@ document.documentElement.lang = LANG;
 // het spel op de echte achtergrond van de TV lijkt te zweven.
 const BG = new URLSearchParams(location.search).get("bg");
 if (BG) {
-  document.documentElement.style.background = "#05070c";
+  document.documentElement.style.background = "#07040e";
   document.body.style.backgroundImage =
     `radial-gradient(ellipse at 50% 45%, rgba(5,7,12,.42), rgba(5,7,12,.86)), url("${BG}")`;
   document.body.style.backgroundSize = "cover";
@@ -594,17 +594,23 @@ function tree(g, x, y, r) {
   g.fillStyle = "rgba(0,0,0,.30)";
   g.beginPath(); g.ellipse(x + r * 0.28, y + r * 0.42, r * 0.9, r * 0.42, 0, 0, Math.PI * 2); g.fill();
 
-  g.fillStyle = "#1d3f28";
+  g.fillStyle = "#072622";
   g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
   const g1 = g.createRadialGradient(x - r * 0.3, y - r * 0.35, r * 0.1, x, y, r);
-  g1.addColorStop(0, "#5fbf72");
-  g1.addColorStop(0.6, "#33894c");
-  g1.addColorStop(1, "#17402a");
+  g1.addColorStop(0, "#3cba8d");
+  g1.addColorStop(0.45, "#127055");
+  g1.addColorStop(1, "#04231f");
+  g.fillStyle = g1;
+  g.beginPath(); g.arc(x, y, r * 0.94, 0, Math.PI * 2); g.fill();
+
+  // koude rand van het maanlicht
+  g.strokeStyle = "rgba(120,255,225,.30)"; g.lineWidth = 2;
+  g.beginPath(); g.arc(x, y, r * 0.9, Math.PI * 0.9, Math.PI * 1.7); g.stroke();
   g.fillStyle = g1;
   g.beginPath(); g.arc(x, y, r * 0.94, 0, Math.PI * 2); g.fill();
 
   // losse bladerklonters voor een geschilderd idee
-  g.fillStyle = "rgba(190,255,205,.16)";
+  g.fillStyle = "rgba(120,240,205,.10)";
   for (let i = 0; i < 4; i++) {
     const a = (i / 4) * Math.PI * 2 + 0.7;
     g.beginPath();
@@ -616,22 +622,65 @@ function tree(g, x, y, r) {
 function bunker(g, x, y, rx, ry) {
   g.save();
   g.translate(x, y);
-  g.fillStyle = "#d9c184";
-  g.beginPath(); g.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2); g.fill();
-  g.strokeStyle = "rgba(86,66,34,.75)"; g.lineWidth = 4;
-  g.beginPath(); g.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2); g.stroke();
 
-  const sg = g.createRadialGradient(-rx * 0.2, -ry * 0.3, ry * 0.2, 0, 0, rx);
-  sg.addColorStop(0, "rgba(255,246,214,.85)");
-  sg.addColorStop(1, "rgba(190,163,104,.30)");
-  g.fillStyle = sg;
-  g.beginPath(); g.ellipse(0, 0, rx * 0.88, ry * 0.86, 0, 0, Math.PI * 2); g.fill();
+  // onregelmatige rand, zodat het geen sticker van een ellips lijkt
+  const outline = (sx, sy, wob) => {
+    g.beginPath();
+    for (let i = 0; i <= 40; i++) {
+      const a = (i / 40) * Math.PI * 2;
+      const k = 1 + Math.sin(a * 3 + sx) * wob + Math.sin(a * 5 + sy) * wob * 0.6;
+      const px = Math.cos(a) * rx * k, py = Math.sin(a) * ry * k;
+      i ? g.lineTo(px, py) : g.moveTo(px, py);
+    }
+    g.closePath();
+  };
 
-  g.fillStyle = "rgba(120,96,52,.35)";
+  // schaduw in het gras
+  g.fillStyle = "rgba(0,12,10,.28)";
+  outline(1.2, 0.4, 0.03);
+  g.save(); g.translate(3, 6); g.fill(); g.restore();
+  g.restore(); g.save(); g.translate(x, y);
+
+  // zand
+  const base = g.createLinearGradient(-rx * 0.4, -ry, rx * 0.5, ry);
+  base.addColorStop(0, "#f0e2b6");
+  base.addColorStop(0.5, "#d9c388");
+  base.addColorStop(1, "#b79d63");
+  outline(0.7, 1.1, 0.035);
+  g.fillStyle = base;
+  g.fill();
+
+  // rand van aarde
+  g.strokeStyle = "rgba(72,56,28,.5)"; g.lineWidth = 2.5;
+  outline(0.7, 1.1, 0.035);
+  g.stroke();
+
+  // kuil: schaduw aan de bovenkant, licht op de onderrand
+  g.save();
+  outline(0.7, 1.1, 0.035);
+  g.clip();
+  const shade = g.createLinearGradient(0, ry * 0.1, 0, ry);
+  shade.addColorStop(0, "rgba(86,64,28,0)");
+  shade.addColorStop(1, "rgba(86,64,28,.45)");
+  g.fillStyle = shade;
+  g.fillRect(-rx, -ry, rx * 2, ry * 2);
+  g.strokeStyle = "rgba(255,252,235,.35)"; g.lineWidth = 2.5;
+  g.beginPath(); g.ellipse(0, -ry * 0.35, rx * 0.78, ry * 0.34, 0, Math.PI * 1.1, Math.PI * 1.9); g.stroke();
+  g.restore();
+
+  // korrels
+  g.fillStyle = "rgba(110,86,44,.30)";
+  for (let i = 0; i < 18; i++) {
+    const a = Math.random() * Math.PI * 2, rr = Math.random();
+    g.beginPath();
+    g.arc(Math.cos(a) * rx * rr * 0.8, Math.sin(a) * ry * rr * 0.8, 1.1, 0, Math.PI * 2);
+    g.fill();
+  }
+  g.fillStyle = "rgba(255,252,232,.5)";
   for (let i = 0; i < 12; i++) {
     const a = Math.random() * Math.PI * 2, rr = Math.random();
     g.beginPath();
-    g.arc(Math.cos(a) * rx * rr * 0.8, Math.sin(a) * ry * rr * 0.8, 1.2, 0, Math.PI * 2);
+    g.arc(Math.cos(a) * rx * rr * 0.7, Math.sin(a) * ry * rr * 0.7, 0.9, 0, Math.PI * 2);
     g.fill();
   }
   g.restore();
@@ -644,9 +693,9 @@ function paintCourse(g, h) {
 
   // plag: gras met maaibanen
   const turf = g.createLinearGradient(rx, ry, rx, ry + R.h);
-  turf.addColorStop(0, "#3a7a48");
-  turf.addColorStop(0.45, "#2f6b3d");
-  turf.addColorStop(1, "#265a34");
+  turf.addColorStop(0, "#1d7049");
+  turf.addColorStop(0.45, "#145640");
+  turf.addColorStop(1, "#09352e");
   g.save();
   rrect(g, rx, ry, R.w, R.h, 30);
   g.clip();
@@ -654,19 +703,27 @@ function paintCourse(g, h) {
   g.fillRect(rx, ry, R.w, R.h);
 
   for (let i = 0, y = ry; y < ry + R.h; i++, y += 116) {
-    g.fillStyle = i % 2 ? "rgba(255,255,255,.026)" : "rgba(0,0,0,.045)";
+    g.fillStyle = i % 2 ? "rgba(140,255,210,.07)" : "rgba(0,14,12,.15)";
     g.fillRect(rx, y, R.w, 116);
   }
 
   // licht van boven, zoals de zon op een golfbaan
   const sun = g.createRadialGradient(rx + R.w * 0.35, ry - 40, 40, rx + R.w * 0.35, ry - 40, R.w * 0.9);
-  sun.addColorStop(0, "rgba(255,246,190,.22)");
-  sun.addColorStop(1, "rgba(255,246,190,0)");
+  sun.addColorStop(0, "rgba(150,245,255,.11)");
+  sun.addColorStop(1, "rgba(150,245,255,0)");
   g.fillStyle = sun;
   g.fillRect(rx, ry, R.w, R.h);
 
+  // magenta tegenlicht onderin: de moderne toets
+  const low = g.createRadialGradient(rx + R.w * 0.85, ry + R.h * 1.02, 30,
+                                     rx + R.w * 0.85, ry + R.h * 1.02, R.w * 0.55);
+  low.addColorStop(0, "rgba(255,77,141,.16)");
+  low.addColorStop(1, "rgba(255,77,141,0)");
+  g.fillStyle = low;
+  g.fillRect(rx, ry, R.w, R.h);
+
   // korrel
-  g.fillStyle = "rgba(255,255,255,.05)";
+  g.fillStyle = "rgba(200,255,240,.075)";
   for (let y = ry + 14; y < ry + R.h; y += 26) {
     for (let x = rx + 14; x < rx + R.w; x += 26) {
       g.beginPath();
@@ -675,14 +732,42 @@ function paintCourse(g, h) {
     }
   }
 
+  // graspollen: kleine plukjes die het gazon minder plat maken
+  const rnd = (n) => {
+    const v = Math.sin(n * 12.9898) * 43758.5453;
+    return v - Math.floor(v);
+  };
+  const onSand = (px, py) => (h.sand || []).some((sd) =>
+    ((px - sd.x) / (sd.rx * 1.18)) ** 2 + ((py - sd.y) / (sd.ry * 1.28)) ** 2 < 1);
+  g.lineCap = "round";
+  for (let i = 0; i < 260; i++) {
+    const px = rx + 10 + rnd(i * 1.7) * (R.w - 20);
+    const py = ry + 10 + rnd(i * 2.3 + 4) * (R.h - 20);
+    if (onSand(px, py)) continue;
+    if (Math.hypot(px - h.hole.x, py - h.hole.y) < 42) continue;
+    if (Math.abs(px - h.tee.x) < 46 && Math.abs(py - h.tee.y) < 36) continue;
+    const len = 3 + rnd(i * 3.1) * 4;
+    const lean = (rnd(i * 5.7) - 0.5) * 3;
+    g.strokeStyle = rnd(i * 7.3) > 0.5 ? "rgba(190,255,225,.20)" : "rgba(6,40,32,.28)";
+    g.lineWidth = 1.4;
+    g.beginPath();
+    g.moveTo(px - 2, py);
+    g.lineTo(px - 2 + lean * 0.6, py - len);
+    g.moveTo(px, py);
+    g.lineTo(px + lean, py - len * 1.15);
+    g.moveTo(px + 2, py);
+    g.lineTo(px + 2 + lean * 1.3, py - len * 0.8);
+    g.stroke();
+  }
+
   // bunkers van dit gaatje
   for (const s of h.sand || []) bunker(g, s.x, s.y, s.rx, s.ry);
 
   // afgesleten plekken bij tee en hole
   for (const p of [h.tee, h.hole]) {
     const wg = g.createRadialGradient(p.x, p.y, 4, p.x, p.y, 92);
-    wg.addColorStop(0, "rgba(210,235,190,.16)");
-    wg.addColorStop(1, "rgba(210,235,190,0)");
+    wg.addColorStop(0, "rgba(190,255,235,.16)");
+    wg.addColorStop(1, "rgba(190,255,235,0)");
     g.fillStyle = wg;
     g.beginPath(); g.arc(p.x, p.y, 92, 0, Math.PI * 2); g.fill();
   }
@@ -691,7 +776,7 @@ function paintCourse(g, h) {
   const vig = g.createRadialGradient(rx + R.w / 2, ry + R.h / 2, R.h * 0.35,
                                      rx + R.w / 2, ry + R.h / 2, R.w * 0.62);
   vig.addColorStop(0, "rgba(0,0,0,0)");
-  vig.addColorStop(1, "rgba(0,20,8,.45)");
+  vig.addColorStop(1, "rgba(1,18,20,.60)");
   g.fillStyle = vig;
   g.fillRect(rx, ry, R.w, R.h);
   g.restore();
@@ -704,36 +789,49 @@ function paintCourse(g, h) {
   for (let x = rx; x < rx + R.w; x += step + 6) {
     const w = Math.min(step, rx + R.w - x);
     const t = ((x / (step + 6)) | 0) % 2;
-    g.fillStyle = t ? "#5b4128" : "#4a331f";
+    g.fillStyle = t ? "#40314d" : "#33273d";
     rrect(g, x, ry - 16, w, 22, 7); g.fill();
-    g.fillStyle = "rgba(255,225,180,.18)";
+    g.fillStyle = "rgba(150,255,240,.20)";
     rrect(g, x + 3, ry - 13, w - 6, 5, 3); g.fill();
   }
   for (let x = rx; x < rx + R.w; x += step + 6) {
     const w = Math.min(step, rx + R.w - x);
     const t = ((x / (step + 6)) | 0) % 2;
-    g.fillStyle = t ? "#4a331f" : "#5b4128";
+    g.fillStyle = t ? "#33273d" : "#40314d";
     rrect(g, x, ry + R.h - 6, w, 22, 7); g.fill();
-    g.fillStyle = "rgba(255,225,180,.12)";
+    g.fillStyle = "rgba(150,255,240,.13)";
     rrect(g, x + 3, ry + R.h - 3, w - 6, 5, 3); g.fill();
   }
   for (let y = ry; y < ry + R.h; y += step + 6) {
     const hh = Math.min(step, ry + R.h - y);
     const t = ((y / (step + 6)) | 0) % 2;
-    g.fillStyle = t ? "#523a23" : "#432e1c";
+    g.fillStyle = t ? "#463551" : "#382b42";
     rrect(g, rx - 16, y, 22, hh, 7); g.fill();
     rrect(g, rx + R.w - 6, y, 22, hh, 7); g.fill();
-    g.fillStyle = "rgba(255,225,180,.14)";
+    g.fillStyle = "rgba(150,255,240,.16)";
     g.fillRect(rx - 13, y + 2, 4, hh - 4);
     g.fillRect(rx + R.w - 3, y + 2, 4, hh - 4);
   }
 
+  // neon randje langs de baan: moderne toets
+  g.save();
+  rrect(g, rx, ry, R.w, R.h, 30);
+  g.strokeStyle = "rgba(69,224,255,.30)"; g.lineWidth = 3;
+  g.stroke();
+  const rim = g.createLinearGradient(rx, ry + R.h, rx + R.w, ry + R.h);
+  rim.addColorStop(0, "rgba(69,224,255,0)");
+  rim.addColorStop(0.55, "rgba(255,77,141,.55)");
+  rim.addColorStop(1, "rgba(255,77,141,0)");
+  g.strokeStyle = rim; g.lineWidth = 5;
+  rrect(g, rx + 4, ry + 4, R.w - 8, R.h - 8, 27); g.stroke();
+  g.restore();
+
   // tee-blokje
-  g.fillStyle = "rgba(255,255,255,.10)";
+  g.fillStyle = "rgba(120,240,255,.10)";
   rrect(g, h.tee.x - 34, h.tee.y - 26, 68, 52, 12); g.fill();
-  g.strokeStyle = "rgba(255,255,255,.22)"; g.lineWidth = 2;
+  g.strokeStyle = "rgba(120,240,255,.28)"; g.lineWidth = 2;
   rrect(g, h.tee.x - 34, h.tee.y - 26, 68, 52, 12); g.stroke();
-  g.fillStyle = "rgba(255,255,255,.55)";
+  g.fillStyle = "rgba(150,250,255,.62)";
   for (const dx of [-9, 9]) {
     g.beginPath(); g.arc(h.tee.x + dx, h.tee.y, 2.4, 0, Math.PI * 2); g.fill();
   }
@@ -772,12 +870,12 @@ function drawBlocks(h) {
 
     // stenen bak met grastop
     const bg = ctx.createLinearGradient(blk.x, blk.y, blk.x + blk.w, blk.y + blk.h);
-    bg.addColorStop(0, "#55636f");
-    bg.addColorStop(0.45, "#3f4b57");
-    bg.addColorStop(1, "#2a333c");
+    bg.addColorStop(0, "#3d3a56");
+    bg.addColorStop(0.45, "#2b2942");
+    bg.addColorStop(1, "#1b1a2d");
     ctx.fillStyle = bg;
     rrect(ctx, blk.x, blk.y, blk.w, blk.h, 12); ctx.fill();
-    ctx.strokeStyle = "rgba(180,210,240,.22)"; ctx.lineWidth = 2;
+    ctx.strokeStyle = "rgba(120,240,255,.30)"; ctx.lineWidth = 2;
     rrect(ctx, blk.x, blk.y, blk.w, blk.h, 12); ctx.stroke();
 
     // gras bovenop, met losse pollen
@@ -785,11 +883,11 @@ function drawBlocks(h) {
     rrect(ctx, blk.x, blk.y, blk.w, blk.h, 12);
     ctx.clip();
     const gg = ctx.createLinearGradient(0, blk.y, 0, blk.y + 22);
-    gg.addColorStop(0, "#5aa768");
-    gg.addColorStop(1, "rgba(90,167,104,0)");
+    gg.addColorStop(0, "#4fd6a4");
+    gg.addColorStop(1, "rgba(79,214,164,0)");
     ctx.fillStyle = gg;
     ctx.fillRect(blk.x, blk.y, blk.w, 24);
-    ctx.fillStyle = "rgba(200,255,210,.35)";
+    ctx.fillStyle = "rgba(190,255,240,.40)";
     ctx.fillRect(blk.x, blk.y, blk.w, 2.5);
     ctx.restore();
 
@@ -822,7 +920,7 @@ function drawHole(h) {
   const hg = ctx.createRadialGradient(h.hole.x, h.hole.y + 2, 2, h.hole.x, h.hole.y, 22);
   hg.addColorStop(0, "#000000");
   hg.addColorStop(0.7, "#050b08");
-  hg.addColorStop(1, "#14301f");
+  hg.addColorStop(1, "#123a34");
   ctx.fillStyle = hg;
   ctx.beginPath(); ctx.arc(h.hole.x, h.hole.y, 21, 0, Math.PI * 2); ctx.fill();
   ctx.strokeStyle = "rgba(255,255,255,.28)"; ctx.lineWidth = 2;
@@ -844,8 +942,8 @@ function drawHole(h) {
   ctx.save();
   ctx.translate(h.hole.x, top);
   const fg = ctx.createLinearGradient(0, 0, 56, 34);
-  fg.addColorStop(0, "#ff8a94");
-  fg.addColorStop(1, "#d0253a");
+  fg.addColorStop(0, "#ff8ab8");
+  fg.addColorStop(1, "#d81f6d");
   ctx.fillStyle = fg;
   ctx.beginPath();
   ctx.moveTo(0, 0);
@@ -1000,9 +1098,9 @@ function drawParticles() {
 }
 
 function glassPanel(x, y, w, h, r) {
-  ctx.fillStyle = "rgba(7,14,22,.62)";
+  ctx.fillStyle = "rgba(18,8,34,.64)";
   roundRect(x, y, w, h, r); ctx.fill();
-  ctx.strokeStyle = "rgba(255,255,255,.08)"; ctx.lineWidth = 1.5;
+  ctx.strokeStyle = "rgba(255,120,220,.16)"; ctx.lineWidth = 1.5;
   roundRect(x, y, w, h, r); ctx.stroke();
 }
 
@@ -1013,7 +1111,7 @@ function drawHUD(h) {
   // gaatje + par
   glassPanel(ROOM.x - 34, 12, 250, 92, 20);
   ctx.textAlign = "left";
-  ctx.fillStyle = "#7d8fa8"; ctx.font = "700 16px system-ui";
+  ctx.fillStyle = "#9a8cb8"; ctx.font = "700 16px system-ui";
   ctx.fillText(`${T("HOLE", "HOLE")} ${game.holeIdx + 1}/${HOLES.length}`, ROOM.x - 14, 44);
   ctx.fillStyle = "#eaf3ff"; ctx.font = "800 34px system-ui";
   ctx.fillText(`Par ${h.par}`, ROOM.x - 16, 84);
@@ -1033,7 +1131,7 @@ function drawHUD(h) {
     }
   } else {
     glassPanel(cx - 130, 12, 260, 92, 20);
-    ctx.fillStyle = "#7d8fa8"; ctx.font = "700 16px system-ui";
+    ctx.fillStyle = "#9a8cb8"; ctx.font = "700 16px system-ui";
     ctx.fillText(T("STROKES", "SLAGEN"), cx, 40);
     ctx.fillStyle = col.main; ctx.font = "800 44px system-ui";
     ctx.fillText(String(p.strokes), cx, 88);
@@ -1048,7 +1146,7 @@ function drawHUD(h) {
   const rowH = 34, panelH = active.length * rowH + 34;
   glassPanel(ROOM.x + ROOM.w - 236, 12, 270, panelH, 18);
   ctx.textAlign = "right";
-  ctx.fillStyle = "#7d8fa8"; ctx.font = "700 13px system-ui";
+  ctx.fillStyle = "#9a8cb8"; ctx.font = "700 13px system-ui";
   ctx.fillText(T("SCORE", "SCORE"), ROOM.x + ROOM.w - 20, 36);
 
   active.forEach((pl, i) => {
@@ -1062,7 +1160,7 @@ function drawHUD(h) {
     ctx.textAlign = "left";
     ctx.fillStyle = pl.color;
     ctx.beginPath(); ctx.arc(ROOM.x + ROOM.w - 210, y - 6, 6, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = me ? "#eaf3ff" : "#8b9cb3";
+    ctx.fillStyle = me ? "#eaf3ff" : "#9d8eb8";
     ctx.font = me ? "800 19px system-ui" : "600 18px system-ui";
     ctx.fillText(`P${game.players.indexOf(pl) + 1}`, ROOM.x + ROOM.w - 196, y);
 
@@ -1076,14 +1174,14 @@ function drawHUD(h) {
     }
 
     ctx.textAlign = "right";
-    ctx.fillStyle = me ? "#ffd166" : "#9fd8ff";
+    ctx.fillStyle = me ? "#ffd166" : "#45e0ff";
     ctx.font = me ? "800 21px system-ui" : "700 19px system-ui";
     ctx.fillText(String(total), ROOM.x + ROOM.w - 18, y);
   });
 
   if (game.best > 0 && playerCount() === 1) {
     ctx.textAlign = "right";
-    ctx.fillStyle = "#5d7a9e"; ctx.font = "600 14px system-ui";
+    ctx.fillStyle = "#8b76ad"; ctx.font = "600 14px system-ui";
     ctx.fillText(`${T("best round", "beste ronde")} ${game.best}`,
       ROOM.x + ROOM.w - 20, 12 + panelH + 24);
   }
@@ -1095,7 +1193,7 @@ function drawPowerBar() {
   glassPanel(x - 16, y - 34, w + 32, 66, 16);
 
   ctx.textAlign = "center";
-  ctx.fillStyle = "#8ba7c9"; ctx.font = "700 14px system-ui";
+  ctx.fillStyle = "#a08ec4"; ctx.font = "700 14px system-ui";
   ctx.fillText(T("POWER — click to shoot", "KRACHT — klik om te slaan"), W / 2, y - 12);
 
   ctx.fillStyle = "rgba(255,255,255,.10)";
@@ -1116,21 +1214,21 @@ function drawSetup() {
 
   // zachte groene gloed zodat het startscherm bij de baan hoort
   const bgGrad = ctx.createRadialGradient(W / 2, H * 0.52, 60, W / 2, H * 0.52, W * 0.62);
-  bgGrad.addColorStop(0, "rgba(24,58,36,.55)");
-  bgGrad.addColorStop(0.6, "rgba(10,26,18,.45)");
-  bgGrad.addColorStop(1, "rgba(4,10,8,.70)");
+  bgGrad.addColorStop(0, "rgba(46,26,72,.60)");
+  bgGrad.addColorStop(0.6, "rgba(20,12,38,.50)");
+  bgGrad.addColorStop(1, "rgba(6,3,14,.76)");
   ctx.fillStyle = bgGrad;
   ctx.fillRect(0, 0, W, H);
 
   ctx.textAlign = "center";
   const title = ctx.createLinearGradient(0, H / 2 - 250, 0, H / 2 - 170);
-  title.addColorStop(0, "#d9ffe6");
-  title.addColorStop(0.5, "#7dffb3");
-  title.addColorStop(1, "#33a86e");
+  title.addColorStop(0, "#e8fbff");
+  title.addColorStop(0.5, "#5fe6ff");
+  title.addColorStop(1, "#ff4d8d");
   ctx.fillStyle = title;
   ctx.font = "900 86px system-ui";
   ctx.fillText("MINI GOLF", W / 2, H / 2 - 196);
-  ctx.fillStyle = "#9fd8ff"; ctx.font = "700 16px system-ui";
+  ctx.fillStyle = "#45e0ff"; ctx.font = "700 16px system-ui";
   ctx.fillText("C L E A N   B I G S C R E E N", W / 2, H / 2 - 156);
 
   ctx.fillStyle = "#cfe0f5"; ctx.font = "600 30px system-ui";
@@ -1160,7 +1258,7 @@ function drawSetup() {
     ctx.fillStyle = "#08131c"; ctx.font = "900 42px system-ui";
     ctx.fillText(String(i + 1), cx, cy + 15);
 
-    ctx.fillStyle = hot ? "#eaf3ff" : "#8ba0b8"; ctx.font = "700 17px system-ui";
+    ctx.fillStyle = hot ? "#eaf3ff" : "#9d8eb8"; ctx.font = "700 17px system-ui";
     ctx.fillText(T(i === 0 ? "player" : "players", i === 0 ? "speler" : "spelers"), cx, cy + 84);
   }
 
@@ -1169,13 +1267,13 @@ function drawSetup() {
   ctx.fillStyle = "#ffd166"; ctx.font = "800 22px system-ui";
   ctx.fillText("▼", selX, H / 2 - 52);
 
-  ctx.fillStyle = "#8ba0b8"; ctx.font = "600 20px system-ui";
+  ctx.fillStyle = "#9d8eb8"; ctx.font = "600 20px system-ui";
   ctx.fillText(
     T("← → choose · Enter starts · or click a number",
       "← → kiezen · Enter start · of klik een getal"),
     W / 2, H / 2 + 180);
 
-  ctx.fillStyle = "#4d6684"; ctx.font = "600 16px system-ui";
+  ctx.fillStyle = "#6f5c93"; ctx.font = "600 16px system-ui";
   ctx.fillText(
     T("1-4 players, each their own colour, one hole each turn",
       "1-4 spelers, elk een eigen kleur, per gaatje om de beurt"),
@@ -1242,11 +1340,11 @@ function drawDone() {
   const colW = 72;
   ctx.font = "700 20px system-ui";
   ctx.textAlign = "right";
-  ctx.fillStyle = "#5d7a9e";
+  ctx.fillStyle = "#8b76ad";
   ctx.fillText(T("HOLE", "HOLE"), left + 40, top - 18);
   ctx.textAlign = "center";
   for (let i = 0; i < cols; i++) {
-    ctx.fillStyle = "#5d7a9e";
+    ctx.fillStyle = "#8b76ad";
     ctx.fillText(String(i + 1), left + 128 + i * colW, top - 18);
   }
   ctx.fillText(T("TOTAL", "TOTAAL"), left + 150 + cols * colW + 62, top - 18);
@@ -1268,12 +1366,12 @@ function drawDone() {
     for (let i = 0; i < cols; i++) {
       const v = p.scores[i];
       const par = HOLES[i].par;
-      ctx.fillStyle = v === undefined ? "#40536b"
+      ctx.fillStyle = v === undefined ? "#5d4a7e"
         : v < par ? "#7dffb3" : v === par ? "#cfe0f5" : "#ff9aa2";
       ctx.font = "700 22px system-ui";
       ctx.fillText(String(v ?? "-"), left + 128 + i * colW, y);
     }
-    ctx.fillStyle = isWinner ? "#ffd166" : "#9fd8ff";
+    ctx.fillStyle = isWinner ? "#ffd166" : "#45e0ff";
     ctx.font = "800 26px system-ui";
     ctx.fillText(String(total), left + 150 + cols * colW + 62, y);
   });
@@ -1282,7 +1380,7 @@ function drawDone() {
     ctx.fillStyle = "#7dffb3"; ctx.font = "800 28px system-ui";
     ctx.fillText(T("NEW RECORD!", "NIEUW RECORD!"), W / 2, H - 150);
   }
-  ctx.fillStyle = "#9fd8ff"; ctx.font = "600 24px system-ui";
+  ctx.fillStyle = "#45e0ff"; ctx.font = "600 24px system-ui";
   ctx.fillText(T("Press Enter for new players", "Druk op Enter voor nieuwe spelers"), W / 2, H - 92);
 }
 
@@ -1328,7 +1426,7 @@ function draw() {
       ctx.fillStyle = col.main; ctx.font = "700 24px system-ui";
       ctx.fillText(`${T("Player", "Speler")} ${r.player + 1}`, W / 2, H / 2 - 58);
     }
-    ctx.fillStyle = r.label === "PAR" ? "#9fd8ff" : "#ffd166";
+    ctx.fillStyle = r.label === "PAR" ? "#45e0ff" : "#ffd166";
     ctx.font = "800 52px system-ui";
     ctx.fillText(r.label, W / 2, H / 2 - 6);
     ctx.fillStyle = "#cfe0f5"; ctx.font = "600 26px system-ui";

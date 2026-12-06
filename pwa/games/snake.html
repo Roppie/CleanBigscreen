@@ -15,15 +15,15 @@
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; background: #05070c; overflow: hidden;
+  html, body { margin: 0; height: 100%; background: #07040e; overflow: hidden;
                font-family: system-ui, "Noto Sans", sans-serif; color: #e8eef7; }
   #wrap { height: 100%; display: grid; place-items: center; }
   canvas { height: 96vh; width: auto; max-width: 98vw; border-radius: 18px;
-           box-shadow: 0 0 60px #0f95, 0 0 0 1px #1b2536 inset; }
+           box-shadow: 0 0 60px #a4f95, 0 0 0 1px #3a2154 inset; }
   #hint { position: fixed; left: 0; right: 0; bottom: .6vh; text-align: center;
-          font-size: 1.5vh; letter-spacing: .06em; color: #7d8ba1; }
-  kbd { background: #16202f; border: 1px solid #26364d; border-bottom-width: 2px;
-        border-radius: 5px; padding: 0 .3em; color: #cfe0f5; font: inherit; }
+          font-size: 1.5vh; letter-spacing: .06em; color: #a08cc0; }
+  kbd { background: #1d1230; border: 1px solid #402a60; border-bottom-width: 2px;
+        border-radius: 5px; padding: 0 .3em; color: #efd9ff; font: inherit; }
 </style>
 </head>
 <body>
@@ -44,9 +44,9 @@ document.documentElement.lang = LANG;
 // het spel op de echte achtergrond van de TV lijkt te zweven.
 const BG = new URLSearchParams(location.search).get("bg");
 if (BG) {
-  document.documentElement.style.background = "#05070c";
+  document.documentElement.style.background = "#07040e";
   document.body.style.backgroundImage =
-    `radial-gradient(ellipse at 50% 45%, rgba(5,7,12,.42), rgba(5,7,12,.86)), url("${BG}")`;
+    `radial-gradient(ellipse at 50% 45%, rgba(10,4,20,.42), rgba(10,4,20,.86)), url("${BG}")`;
   document.body.style.backgroundSize = "cover";
   document.body.style.backgroundPosition = "center";
 }
@@ -356,34 +356,34 @@ function paintPortals(g, bx, by) {
   const deep = 58;
   // zachte gloed vanaf elke rand naar binnen: hier loopt de slang door
   let lg = g.createLinearGradient(bx, 0, bx + deep, 0);
-  lg.addColorStop(0, "rgba(125,255,179,.17)");
-  lg.addColorStop(1, "rgba(125,255,179,0)");
+  lg.addColorStop(0, "rgba(255,77,141,.22)");
+  lg.addColorStop(1, "rgba(255,77,141,0)");
   g.fillStyle = lg; g.fillRect(bx, by, deep, BOARD.h);
 
   let rg = g.createLinearGradient(bx + BOARD.w, 0, bx + BOARD.w - deep, 0);
-  rg.addColorStop(0, "rgba(125,255,179,.17)");
-  rg.addColorStop(1, "rgba(125,255,179,0)");
+  rg.addColorStop(0, "rgba(255,77,141,.22)");
+  rg.addColorStop(1, "rgba(255,77,141,0)");
   g.fillStyle = rg; g.fillRect(bx + BOARD.w - deep, by, deep, BOARD.h);
 
   let tg = g.createLinearGradient(0, by, 0, by + deep);
-  tg.addColorStop(0, "rgba(126,200,255,.13)");
-  tg.addColorStop(1, "rgba(126,200,255,0)");
+  tg.addColorStop(0, "rgba(69,224,255,.16)");
+  tg.addColorStop(1, "rgba(69,224,255,0)");
   g.fillStyle = tg; g.fillRect(bx, by, BOARD.w, deep);
 
   let bg = g.createLinearGradient(0, by + BOARD.h, 0, by + BOARD.h - deep);
-  bg.addColorStop(0, "rgba(126,200,255,.13)");
-  bg.addColorStop(1, "rgba(126,200,255,0)");
+  bg.addColorStop(0, "rgba(69,224,255,.16)");
+  bg.addColorStop(1, "rgba(69,224,255,0)");
   g.fillStyle = bg; g.fillRect(bx, by + BOARD.h - deep, BOARD.w, deep);
 
   // pijltjes: "hier ga je eruit en kom je er aan de overkant weer in"
   g.lineWidth = 2.2; g.lineCap = "round"; g.lineJoin = "round";
-  g.strokeStyle = "rgba(125,255,179,.30)";
+  g.strokeStyle = "rgba(255,120,200,.45)";
   for (let i = 1; i < ROWS; i += 4) {
     const y = by + i * CELL + CELL / 2;
     arrowH(g, bx + 13, y, -1, 5);
     arrowH(g, bx + BOARD.w - 13, y, 1, 5);
   }
-  g.strokeStyle = "rgba(126,200,255,.26)";
+  g.strokeStyle = "rgba(90,230,255,.42)";
   for (let i = 1; i < COLS; i += 4) {
     const x = bx + i * CELL + CELL / 2;
     arrowV(g, x, by + 13, -1, 5);
@@ -397,12 +397,12 @@ function paintBoard(g) {
 
   // behuizing met zachte glans
   const cg = g.createLinearGradient(0, 0, 0, H);
-  cg.addColorStop(0, "#16283a");
-  cg.addColorStop(0.45, "#0d1826");
-  cg.addColorStop(1, "#070c13");
+  cg.addColorStop(0, "#3a2060");
+  cg.addColorStop(0.45, "#221038");
+  cg.addColorStop(1, "#120821");
   g.fillStyle = cg;
   rrect(g, 0, 0, W, H, 30); g.fill();
-  g.strokeStyle = "rgba(150,220,255,.14)"; g.lineWidth = 2;
+  g.strokeStyle = "rgba(255,120,220,.20)"; g.lineWidth = 2;
   rrect(g, 0, 0, W, H, 30); g.stroke();
   g.strokeStyle = "rgba(255,255,255,.05)"; g.lineWidth = 1;
   rrect(g, 5, 5, W - 10, H - 10, 26); g.stroke();
@@ -412,21 +412,21 @@ function paintBoard(g) {
   g.clip();
 
   const fg = g.createLinearGradient(bx, by, bx, by + BOARD.h);
-  fg.addColorStop(0, "#122232");
-  fg.addColorStop(0.55, "#0b1521");
-  fg.addColorStop(1, "#060a11");
+  fg.addColorStop(0, "#341a52");
+  fg.addColorStop(0.55, "#22103a");
+  fg.addColorStop(1, "#120822");
   g.fillStyle = fg;
   g.fillRect(bx, by, BOARD.w, BOARD.h);
 
   // gaas
-  g.strokeStyle = "rgba(255,255,255,.025)"; g.lineWidth = 1;
+  g.strokeStyle = "rgba(255,255,255,.045)"; g.lineWidth = 1;
   for (let i = 1; i < COLS; i++) {
     g.beginPath(); g.moveTo(bx + i * CELL, by); g.lineTo(bx + i * CELL, by + BOARD.h); g.stroke();
   }
   for (let j = 1; j < ROWS; j++) {
     g.beginPath(); g.moveTo(bx, by + j * CELL); g.lineTo(bx + BOARD.w, by + j * CELL); g.stroke();
   }
-  g.fillStyle = "rgba(125,255,179,.055)";
+  g.fillStyle = "rgba(190,150,255,.13)";
   for (let y = 0; y <= ROWS; y++) {
     for (let x = 0; x <= COLS; x++) {
       g.beginPath(); g.arc(bx + x * CELL, by + y * CELL, 1.3, 0, Math.PI * 2); g.fill();
@@ -434,11 +434,17 @@ function paintBoard(g) {
   }
 
   // licht van boven + vignet, zodat het bord diepte krijgt
-  const lg = g.createRadialGradient(bx + BOARD.w * 0.5, by + BOARD.h * 0.15, 20,
-                                    bx + BOARD.w * 0.5, by + BOARD.h * 0.15, BOARD.w * 0.72);
-  lg.addColorStop(0, "rgba(140,220,255,.10)");
-  lg.addColorStop(1, "rgba(140,220,255,0)");
+  const lg = g.createRadialGradient(bx + BOARD.w * 0.28, by + BOARD.h * 0.1, 20,
+                                    bx + BOARD.w * 0.28, by + BOARD.h * 0.1, BOARD.w * 0.7);
+  lg.addColorStop(0, "rgba(120,235,255,.16)");
+  lg.addColorStop(1, "rgba(120,235,255,0)");
   g.fillStyle = lg; g.fillRect(bx, by, BOARD.w, BOARD.h);
+
+  const mg = g.createRadialGradient(bx + BOARD.w * 0.82, by + BOARD.h * 0.95, 20,
+                                    bx + BOARD.w * 0.82, by + BOARD.h * 0.95, BOARD.w * 0.62);
+  mg.addColorStop(0, "rgba(255,77,141,.20)");
+  mg.addColorStop(1, "rgba(255,77,141,0)");
+  g.fillStyle = mg; g.fillRect(bx, by, BOARD.w, BOARD.h);
 
   const vg = g.createRadialGradient(bx + BOARD.w * 0.5, by + BOARD.h * 0.5, BOARD.h * 0.28,
                                     bx + BOARD.w * 0.5, by + BOARD.h * 0.5, BOARD.w * 0.66);
@@ -449,7 +455,7 @@ function paintBoard(g) {
   paintPortals(g, bx, by);
   g.restore();
 
-  g.strokeStyle = "rgba(125,255,179,.20)"; g.lineWidth = 2;
+  g.strokeStyle = "rgba(255,110,210,.30)"; g.lineWidth = 2;
   rrect(g, bx, by, BOARD.w, BOARD.h, 18); g.stroke();
   g.strokeStyle = "rgba(255,255,255,.045)"; g.lineWidth = 1;
   rrect(g, bx + 5, by + 5, BOARD.w - 10, BOARD.h - 10, 14); g.stroke();
@@ -599,7 +605,7 @@ function drawSnake() {
   ctx.clip();
 
   // kleur loopt van kop naar staart mee met het lijf
-  const toneOf = (k) => `hsl(${150 - k * 26} ${70 - k * 4}% ${57 - k * 20}%)`;
+  const toneOf = (k) => `hsl(${158 - k * 30} ${88 - k * 10}% ${63 - k * 24}%)`;
 
   const edges = (pts) => {
     const left = [], right = [];
@@ -688,9 +694,9 @@ function drawSnake() {
   ctx.rotate(face);
   const hw = CELL * 0.52, hh = CELL * 0.45;
   const hg = ctx.createRadialGradient(-hw * 0.25, -hh * 0.55, 2, 0, 0, hw * 1.15);
-  hg.addColorStop(0, "#d3ffe4");
+  hg.addColorStop(0, "#e6ffe9");
   hg.addColorStop(0.4, "#8dffc0");
-  hg.addColorStop(1, "#2f9d68");
+  hg.addColorStop(1, "#1f9c7a");
   ctx.fillStyle = hg;
   rrect(ctx, -hw, -hh, hw * 2, hh * 2, hh * 0.92);
   ctx.fill();
@@ -726,7 +732,7 @@ function drawSnake() {
 }
 
 function glassPanel(x, y, w, h, r, alpha) {
-  ctx.fillStyle = `rgba(10,19,30,${alpha === undefined ? 0.62 : alpha})`;
+  ctx.fillStyle = `rgba(20,8,34,${alpha === undefined ? 0.66 : alpha})`;
   roundRect(x, y, w, h, r); ctx.fill();
   ctx.strokeStyle = "rgba(255,255,255,.07)"; ctx.lineWidth = 1.5;
   roundRect(x, y, w, h, r); ctx.stroke();
@@ -738,7 +744,7 @@ function drawHUD() {
   // score links
   glassPanel(bx - 6, by - 130, 244, 96, 20);
   ctx.textAlign = "left";
-  ctx.fillStyle = "#5d7a9e"; ctx.font = "700 17px system-ui";
+  ctx.fillStyle = "#9a7fc4"; ctx.font = "700 17px system-ui";
   ctx.fillText("SCORE", bx + 16, by - 100);
   ctx.fillStyle = "#eaf3ff"; ctx.font = "800 54px system-ui";
   ctx.fillText(String(game.score), bx + 14, by - 48);
@@ -746,9 +752,9 @@ function drawHUD() {
   // record rechts
   glassPanel(bx + bw - 238, by - 130, 244, 96, 20);
   ctx.textAlign = "right";
-  ctx.fillStyle = "#5d7a9e"; ctx.font = "700 17px system-ui";
+  ctx.fillStyle = "#9a7fc4"; ctx.font = "700 17px system-ui";
   ctx.fillText("BEST", bx + bw - 16, by - 100);
-  ctx.fillStyle = "#9fd8ff"; ctx.font = "800 44px system-ui";
+  ctx.fillStyle = "#45e0ff"; ctx.font = "800 44px system-ui";
   ctx.fillText(String(game.best), bx + bw - 14, by - 50);
 
   // midden: snelheid + combo
@@ -769,11 +775,11 @@ function drawHUD() {
     ctx.fillStyle = cg;
     roundRect(x, y, w * k, 10, 5); ctx.fill();
   } else {
-    ctx.fillStyle = "rgba(159,216,255,.30)"; ctx.font = "800 24px system-ui";
+    ctx.fillStyle = "rgba(196,160,255,.34)"; ctx.font = "800 24px system-ui";
     ctx.fillText("C L E A N   B I G S C R E E N", cx, by - 82);
   }
 
-  ctx.fillStyle = "#3f5878"; ctx.font = "600 16px system-ui";
+  ctx.fillStyle = "#7b659c"; ctx.font = "600 16px system-ui";
   ctx.fillText(`${T("speed", "snelheid")} ${(150 / game.interval).toFixed(1)}×` +
     ` · ${T("edges wrap, no walls", "randen lopen door, geen muren")}`,
     cx, by + BOARD.h + 40);
@@ -809,9 +815,9 @@ function drawOverlays() {
 
   const x = BOARD.x, y = BOARD.y - 6, w = BOARD.w, h = BOARD.h + 12;
   ctx.save();
-  ctx.fillStyle = "rgba(5,10,17,.80)";
+  ctx.fillStyle = "rgba(18,6,34,.80)";
   roundRect(x, y, w, h, 20); ctx.fill();
-  ctx.strokeStyle = "rgba(125,255,179,.12)"; ctx.lineWidth = 1.5;
+  ctx.strokeStyle = "rgba(255,120,220,.18)"; ctx.lineWidth = 1.5;
   roundRect(x, y, w, h, 20); ctx.stroke();
   ctx.restore();
 
@@ -852,7 +858,7 @@ function drawOverlays() {
 
 function draw() {
   ctx.clearRect(0, 0, cv.width, cv.height);
-  if (BG) { ctx.fillStyle = "rgba(4,8,14,.58)"; ctx.fillRect(0, 0, cv.width, cv.height); }
+  if (BG) { ctx.fillStyle = "rgba(10,4,20,.58)"; ctx.fillRect(0, 0, cv.width, cv.height); }
 
   ctx.save();
   if (game.shake > 0.2) {
