@@ -337,7 +337,13 @@ FocusScope {
                 }
                 filterRowCallback: function(sourceRow, sourceParent) {
                     const sourceIndex = sourceModel.index(sourceRow, 0, sourceParent);
-                    const storageId = sourceIndex.data(recentView.favoriteIdRole);
+                    const storageId = String(sourceIndex.data(recentView.favoriteIdRole) || "");
+                    // Onze eigen spellen hebben hun eigen rij: niet nog eens in
+                    // "Recent" zetten, anders staan er twee rijen spellen onder
+                    // elkaar (Games + Recent met dezelfde tegels).
+                    if (storageId === "Game-Pinball.desktop"
+                        || storageId === "Game-Snake.desktop"
+                        || storageId === "Game-Minigolf.desktop") return false;
                     return !Plasmoid.applicationListModel.isApplicationBlocklisted(storageId);
                 }
             }

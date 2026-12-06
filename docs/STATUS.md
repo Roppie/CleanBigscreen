@@ -1663,3 +1663,55 @@ changed). The three games were captured with headless Chromium at 1280x720 with
 `?bg=` for every state that matters: start screen, mid-game, plunger charging,
 wrap, multiplayer scorecard, hole results and the end screen. Screenshots 11-14
 in `docs/screenshots/` were regenerated from those.
+
+## 7 December 2026 (fifth round) — home row, death zone, hazards and obstacles
+
+### 1. The second row of games was "Recent"
+
+The Games row was correct, but "Recent" showed Pinball again right below it, so
+the home screen still looked like it had two game rows. Our three tiles are now
+filtered out of `Recent` as well; they live in the Games row only, and that row
+keeps its keyboard/mouse focus behaviour.
+
+### 2. Pinball: the lane is a death zone, and more Space Cadet
+
+The trough used to *catch* a ball that rolled back down — that felt wrong. It is
+now a dead end: after the launch grace of 0.8 s, a ball in the lane counts as a
+lost ball, exactly like the drain under the flippers. The ball also rests on the
+plunger tip instead of being drawn through the rod.
+
+Extra table features, all in the Space Cadet spirit: three B-O-N rollover lamps
+above the bumper cluster (light them all for a bonus and a multiplier step), the
+spinner between the posts now really scores and spins, and the backglass has a
+rank ladder (Cadet → Admiral) with a progress bar that promotes you as the score
+climbs. The slingshots were repainted in violet so they no longer look like two
+black holes.
+
+### 3. Mini golf: windmills, a slider and a ramp
+
+Holes now carry `obstacles`. A windmill (segments that rotate and bounce the
+ball) guards holes 1 and 3, a sliding block with a rail guards holes 2 and 5, and
+hole 4 has a booster ramp that kicks the ball along its chevrons (with a 0.7 s
+cooldown so it cannot pump the ball). The obstacles are drawn per frame; the rest
+of the course is still the cached painting.
+
+### 4. Snake: hazards, and the wallpaper really shows
+
+The board went from opaque navy to a translucent violet (0.30-0.38 alpha) and
+the page dim was lowered, so the Plasma wallpaper is visible through the glass.
+`cbs_games_background()` now lifts brightness/saturation more
+(`-modulate 148,162 -brightness-contrast 6x4`) because the Nobara wallpaper is
+nearly black.
+
+New hazards keep it from being boring: a chicken wanders one cell at a time and
+a bottle stands still; touching either costs 40 points, resets the combo and
+takes two segments off the serpent. They spawn at most two at a time, never on
+the snake or the food, and disappear after ~15 s.
+
+### 5. Tested
+
+`node tools/game-selftest.mjs`: 40/40. Headless Chromium on the test box: no JS
+errors for the three games, screenshots of the windmill (hole 1), slider (hole 2),
+ramp (hole 4), a long serpent with a chicken and a bottle, and the pinball panel
+with the rank ladder. Deployed to the test box and `plasmashell` restarted so
+the Recent filter is live; nothing was pushed to GitHub.

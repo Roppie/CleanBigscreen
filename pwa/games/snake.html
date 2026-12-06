@@ -46,7 +46,7 @@ const BG = new URLSearchParams(location.search).get("bg");
 if (BG) {
   document.documentElement.style.background = "#07040e";
   document.body.style.backgroundImage =
-    `radial-gradient(ellipse at 50% 45%, rgba(10,4,20,.42), rgba(10,4,20,.86)), url("${BG}")`;
+    `radial-gradient(ellipse at 50% 45%, rgba(10,4,20,.16), rgba(10,4,20,.58)), url("${BG}")`;
   document.body.style.backgroundSize = "cover";
   document.body.style.backgroundPosition = "center";
 }
@@ -108,6 +108,10 @@ const SFX = (() => {
       tone(160, 40, 0.55, "square", 0.035, 0.04);
     },
     turn() { tone(300, 260, 0.02, "square", 0.012); },
+    hurt() {
+      tone(420, 120, 0.22, "square", 0.06);
+      tone(210, 70, 0.26, "sawtooth", 0.04, 0.03);
+    },
     levelup() { [523, 659, 784].forEach((f, i) => tone(f, f, 0.12, "triangle", 0.06, i * 0.06)); },
     pause() { tone(500, 380, 0.09, "sine", 0.04); },
     record() { [659, 784, 1046, 1318].forEach((f, i) => tone(f, f, 0.22, "triangle", 0.075, i * 0.1)); },
@@ -127,6 +131,7 @@ const game = {
   step: 0, interval: 150, state: "ready",     // ready | playing | paused | over
   grow: 0, t: 0, shake: 0, flash: 0,
   pops: [], particles: [], newRecord: false,
+  hazards: [], hazardT: 7, shrink: 0,
 };
 
 function start() {
@@ -153,6 +158,9 @@ function start() {
   game.pops = [];
   game.particles = [];
   game.newRecord = false;
+  game.hazards = [];
+  game.hazardT = 7;
+  game.shrink = 0;
   game.state = "playing";
   placeFood();
 }
@@ -163,7 +171,8 @@ function freeCells() {
     for (let x = 0; x < COLS; x++) {
       const taken = game.snake.some((s) => s.x === x && s.y === y) ||
                     (game.food.x === x && game.food.y === y) ||
-                    (game.gold && game.gold.x === x && game.gold.y === y);
+                    (game.gold && game.gold.x === x && game.gold.y === y) ||
+                    game.hazards.some((h) => h.x === x && h.y === y);
       if (!taken) free.push({ x, y });
     }
   }
@@ -180,6 +189,38 @@ function placeFood() {
     game.gold = rest.length ? rest[Math.floor(Math.random() * rest.length)] : null;
     game.goldT = GOLD_LIFE;
   }
+}
+
+// ---------------------------------------------------------- gevaren -----
+// Soms duikt er iets lekkers-but-slechts op: een kip die wegloopt, of een
+// fles die blijft staan. Je raakt punten EN lengte kwijt.
+function spawnHazard() {
+  const free = freeCells().filter((c) => {
+    const dx = Math.abs(c.x - game.snake[0].x), dy = Math.abs(c.y - game.snake[0].y);
+    return Math.min(dx, COLS - dx) + Math.min(dy, ROWS - dy) > 4;
+  });
+  if (!free.length) return;
+  const c = free[Math.floor(Math.random() * free.length)];
+  game.hazards.push({
+    type: Math.random() < 0.62 ? "chicken" : "bottle",
+    x: c.x, y: c.y,
+    moveT: 0.7 + Math.random() * 0.6,
+    life: 14 + Math.random() * 6,
+    face: 1, born: 0,
+  });
+}
+
+function moveChicken(hz) {
+  const dirs = [{ x: 1, y: 0 }, { x: -1, y: 0 }, { x: 0, y: 1 }, { x: 0, y: -1 }];
+  const d = dirs[Math.floor(Math.random() * dirs.length)];
+  const nx = hz.x + d.x, ny = hz.y + d.y;
+  if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS) return;
+  if (game.snake.some((s) => s.x === nx && s.y === ny)) return;
+  if (game.food.x === nx && game.food.y === ny) return;
+  if (game.gold && game.gold.x === nx && game.gold.y === ny) return;
+  if (game.hazards.some((h) => h !== hz && h.x === nx && h.y === ny)) return;
+  hz.face = d.x === 0 ? hz.face : d.x;
+  hz.x = nx; hz.y = ny;
 }
 
 function popText(x, y, text, hue) {
@@ -238,6 +279,23 @@ function tick() {
   const cx = BOARD.x + head.x * CELL + CELL / 2;
   const cy = BOARD.y + head.y * CELL + CELL / 2;
 
+  // kip of fles geraakt: punten én lengte kwijt
+  const bad = game.hazards.find((hz) => hz.x === head.x && hz.y === head.y);
+  if (bad) {
+    const loss = 40;
+    game.score = Math.max(0, game.score - loss);
+    game.combo = 0;
+    game.comboLeft = 0;
+    game.flash = 0.3;
+    game.shake = 9;
+    game.hazards = game.hazards.filter((hz) => hz !== bad);
+    popText(cx, cy - 10, `-${loss}`, 350);
+    burst(cx, cy, 350, 16);
+    SFX.hurt();
+    game.grow = 0;
+    game.shrink = 1;                                 // samen met de staart 2 kwijt
+  }
+
   if (head.x === game.food.x && head.y === game.food.y) {
     game.combo = game.comboLeft > 0 ? Math.min(MAX_COMBO, game.combo + 1) : 1;
     game.comboLeft = COMBO_WINDOW;
@@ -271,6 +329,12 @@ function tick() {
 
   if (game.grow > 0) game.grow -= 1;
   else game.snake.pop();
+
+  // schade: nog een paar segmenten eraf, maar nooit korter dan 3
+  while (game.shrink > 0) {
+    game.shrink -= 1;
+    if (game.snake.length > 3) game.snake.pop();
+  }
 }
 
 function update(dt) {
@@ -300,6 +364,22 @@ function update(dt) {
     game.goldT -= dt;
     if (game.goldT <= 0) game.gold = null;
   }
+
+  // gevaren: af en toe eentje bij, kippen scharrelen rond
+  game.hazardT -= dt;
+  if (game.hazardT <= 0) {
+    if (game.hazards.length < 2) spawnHazard();
+    game.hazardT = 8 + Math.random() * 7;
+  }
+  for (const hz of game.hazards) {
+    hz.born = Math.min(1, hz.born + dt * 3);
+    hz.life -= dt;
+    if (hz.type === "chicken") {
+      hz.moveT -= dt;
+      if (hz.moveT <= 0) { hz.moveT = 0.75 + Math.random() * 0.6; moveChicken(hz); }
+    }
+  }
+  game.hazards = game.hazards.filter((hz) => hz.life > 0);
 
   game.step += dt * 1000;
   while (game.step >= game.interval && game.state === "playing") {
@@ -397,9 +477,9 @@ function paintBoard(g) {
 
   // behuizing met zachte glans
   const cg = g.createLinearGradient(0, 0, 0, H);
-  cg.addColorStop(0, "#3a2060");
-  cg.addColorStop(0.45, "#221038");
-  cg.addColorStop(1, "#120821");
+  cg.addColorStop(0, "rgba(58,32,96,.62)");
+  cg.addColorStop(0.45, "rgba(34,16,56,.64)");
+  cg.addColorStop(1, "rgba(18,8,33,.66)");
   g.fillStyle = cg;
   rrect(g, 0, 0, W, H, 30); g.fill();
   g.strokeStyle = "rgba(255,120,220,.20)"; g.lineWidth = 2;
@@ -412,9 +492,9 @@ function paintBoard(g) {
   g.clip();
 
   const fg = g.createLinearGradient(bx, by, bx, by + BOARD.h);
-  fg.addColorStop(0, "#341a52");
-  fg.addColorStop(0.55, "#22103a");
-  fg.addColorStop(1, "#120822");
+  fg.addColorStop(0, "rgba(52,26,82,.30)");
+  fg.addColorStop(0.55, "rgba(34,16,58,.33)");
+  fg.addColorStop(1, "rgba(18,8,34,.38)");
   g.fillStyle = fg;
   g.fillRect(bx, by, BOARD.w, BOARD.h);
 
@@ -436,20 +516,20 @@ function paintBoard(g) {
   // licht van boven + vignet, zodat het bord diepte krijgt
   const lg = g.createRadialGradient(bx + BOARD.w * 0.28, by + BOARD.h * 0.1, 20,
                                     bx + BOARD.w * 0.28, by + BOARD.h * 0.1, BOARD.w * 0.7);
-  lg.addColorStop(0, "rgba(120,235,255,.16)");
+  lg.addColorStop(0, "rgba(120,235,255,.11)");
   lg.addColorStop(1, "rgba(120,235,255,0)");
   g.fillStyle = lg; g.fillRect(bx, by, BOARD.w, BOARD.h);
 
   const mg = g.createRadialGradient(bx + BOARD.w * 0.82, by + BOARD.h * 0.95, 20,
                                     bx + BOARD.w * 0.82, by + BOARD.h * 0.95, BOARD.w * 0.62);
-  mg.addColorStop(0, "rgba(255,77,141,.20)");
+  mg.addColorStop(0, "rgba(255,77,141,.14)");
   mg.addColorStop(1, "rgba(255,77,141,0)");
   g.fillStyle = mg; g.fillRect(bx, by, BOARD.w, BOARD.h);
 
   const vg = g.createRadialGradient(bx + BOARD.w * 0.5, by + BOARD.h * 0.5, BOARD.h * 0.28,
                                     bx + BOARD.w * 0.5, by + BOARD.h * 0.5, BOARD.w * 0.66);
   vg.addColorStop(0, "rgba(0,0,0,0)");
-  vg.addColorStop(1, "rgba(0,0,0,.55)");
+  vg.addColorStop(1, "rgba(0,0,0,.30)");
   g.fillStyle = vg; g.fillRect(bx, by, BOARD.w, BOARD.h);
 
   paintPortals(g, bx, by);
@@ -472,6 +552,92 @@ function drawBoard() {
     ctx.save();
     ctx.translate(BOARD.x - PAD, BOARD.y - PAD);
     paintBoard(ctx);
+    ctx.restore();
+  }
+}
+
+function drawHazards() {
+  for (const hz of game.hazards) {
+    const x = BOARD.x + hz.x * CELL + CELL / 2;
+    const y = BOARD.y + hz.y * CELL + CELL / 2;
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, hz.born) * (hz.life < 2 ? Math.max(0, hz.life / 2) : 1);
+
+    // schaduw
+    ctx.fillStyle = "rgba(0,0,0,.35)";
+    ctx.beginPath(); ctx.ellipse(x + 2, y + CELL * 0.32, CELL * 0.34, CELL * 0.14, 0, 0, Math.PI * 2); ctx.fill();
+
+    if (hz.type === "chicken") {
+      const bob = Math.sin(game.t * 6 + hz.x) * 1.6;
+      const f = hz.face >= 0 ? 1 : -1;
+      ctx.save();
+      ctx.translate(x, y + bob);
+      ctx.scale(f, 1);
+
+      // poten
+      ctx.strokeStyle = "#e0912f"; ctx.lineWidth = 2; ctx.lineCap = "round";
+      for (const lx of [-4, 5]) {
+        ctx.beginPath(); ctx.moveTo(lx, 8); ctx.lineTo(lx, 13); ctx.lineTo(lx + 4, 13); ctx.stroke();
+      }
+
+      // lijf
+      const body = ctx.createRadialGradient(-4, -5, 2, 0, 0, 15);
+      body.addColorStop(0, "#ffffff");
+      body.addColorStop(0.7, "#f2ede0");
+      body.addColorStop(1, "#cdbfa6");
+      ctx.fillStyle = body;
+      ctx.beginPath(); ctx.ellipse(0, 1, 12.5, 10.5, 0, 0, Math.PI * 2); ctx.fill();
+
+      // vleugel
+      ctx.fillStyle = "rgba(200,180,150,.55)";
+      ctx.beginPath(); ctx.ellipse(-2, 2, 6.5, 4.6, -0.25, 0, Math.PI * 2); ctx.fill();
+
+      // kop
+      ctx.fillStyle = "#fbf8f0";
+      ctx.beginPath(); ctx.arc(7, -8, 6.4, 0, Math.PI * 2); ctx.fill();
+
+      // kam
+      ctx.fillStyle = "#e0342f";
+      for (let i = 0; i < 3; i++) {
+        ctx.beginPath();
+        ctx.arc(4.5 + i * 2.6, -13.5 - Math.abs(i - 1) * 0.8, 2.1, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // snavel + oog
+      ctx.fillStyle = "#f0a12f";
+      ctx.beginPath();
+      ctx.moveTo(12.4, -8.4); ctx.lineTo(17.6, -6.6); ctx.lineTo(12.4, -4.8);
+      ctx.closePath(); ctx.fill();
+      ctx.fillStyle = "#201a14";
+      ctx.beginPath(); ctx.arc(9.2, -9.4, 1.5, 0, Math.PI * 2); ctx.fill();
+
+      ctx.restore();
+    } else {
+      // fles: donkergroen glas met etiket
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(-0.12);
+      const glass = ctx.createLinearGradient(-7, 0, 8, 0);
+      glass.addColorStop(0, "#1f7a4a");
+      glass.addColorStop(0.45, "#48c98a");
+      glass.addColorStop(1, "#14603a");
+      ctx.fillStyle = glass;
+      roundRect(-7.5, -6, 15, 18, 5); ctx.fill();
+      roundRect(-3.6, -14.5, 7.2, 10, 2.4); ctx.fill();
+      // dop
+      ctx.fillStyle = "#c9a227";
+      roundRect(-4.2, -17.5, 8.4, 4, 1.6); ctx.fill();
+      // etiket
+      ctx.fillStyle = "rgba(246,240,220,.85)";
+      roundRect(-6, 0, 12, 7.5, 2); ctx.fill();
+      ctx.fillStyle = "rgba(30,40,32,.6)";
+      ctx.fillRect(-4, 2.6, 8, 1.4);
+      // glans
+      ctx.fillStyle = "rgba(255,255,255,.5)";
+      roundRect(-5.4, -4.4, 2.4, 11, 1.2); ctx.fill();
+      ctx.restore();
+    }
     ctx.restore();
   }
 }
@@ -858,7 +1024,7 @@ function drawOverlays() {
 
 function draw() {
   ctx.clearRect(0, 0, cv.width, cv.height);
-  if (BG) { ctx.fillStyle = "rgba(10,4,20,.58)"; ctx.fillRect(0, 0, cv.width, cv.height); }
+  if (BG) { ctx.fillStyle = "rgba(10,4,20,.18)"; ctx.fillRect(0, 0, cv.width, cv.height); }
 
   ctx.save();
   if (game.shake > 0.2) {
@@ -866,6 +1032,7 @@ function draw() {
   }
   drawBoard();
   drawFood();
+  drawHazards();
   drawSnake();
   drawHUD();
   drawOverlays();

@@ -147,6 +147,7 @@ const HOLES = [
     par: 2, tee: { x: 220, y: 600 }, hole: { x: 1030, y: 230 }, blocks: [],
     sand: [{ x: 620, y: 500, rx: 105, ry: 66 }],
     trees: [[48, 236, 38], [1232, 196, 40], [54, 664, 34], [1228, 690, 38]],
+    obstacles: [{ type: "mill", x: 790, y: 330, r: 58, arms: 4, speed: 1.15 }],
   },
   {
     par: 2,
@@ -155,6 +156,7 @@ const HOLES = [
     blocks: [{ x: 520, y: 300, w: 90, h: 260 }],
     sand: [{ x: 790, y: 190, rx: 90, ry: 52 }, { x: 860, y: 620, rx: 80, ry: 46 }],
     trees: [[48, 186, 36], [1232, 540, 40], [50, 566, 33], [1226, 180, 35]],
+    obstacles: [{ type: "slider", x: 820, y: 400, w: 76, h: 76, axis: "y", range: 110, speed: 1.1 }],
   },
   {
     par: 3,
@@ -166,6 +168,7 @@ const HOLES = [
     ],
     sand: [{ x: 560, y: 250, rx: 86, ry: 52 }, { x: 930, y: 520, rx: 70, ry: 44 }],
     trees: [[46, 380, 40], [1234, 300, 38], [56, 712, 36], [1214, 716, 37]],
+    obstacles: [{ type: "mill", x: 905, y: 560, r: 54, arms: 3, speed: -1.7 }],
   },
   {
     par: 3,
@@ -179,6 +182,7 @@ const HOLES = [
     sand: [{ x: 600, y: 300, rx: 80, ry: 48 }, { x: 300, y: 620, rx: 72, ry: 44 },
            { x: 1050, y: 300, rx: 70, ry: 44 }],
     trees: [[48, 200, 38], [1232, 420, 40], [1224, 716, 35], [50, 700, 34]],
+    obstacles: [{ type: "ramp", x: 760, y: 560, w: 96, h: 64, angle: 0.2 }],
   },
   {
     par: 4,
@@ -193,6 +197,7 @@ const HOLES = [
     sand: [{ x: 600, y: 660, rx: 76, ry: 46 }, { x: 920, y: 250, rx: 70, ry: 44 },
            { x: 250, y: 460, rx: 64, ry: 40 }],
     trees: [[44, 152, 37], [1234, 260, 38], [1218, 596, 40], [48, 640, 33]],
+    obstacles: [{ type: "slider", x: 900, y: 320, w: 70, h: 70, axis: "x", range: 100, speed: 1.3 }],
   },
 ];
 
@@ -284,6 +289,35 @@ function hitBlock(b, blk) {
   return Math.abs(vn) > 60;
 }
 
+// botsing tegen een lijnstuk (voor de wieken van de molen)
+function hitSegment(b, x1, y1, x2, y2) {
+  const dx = x2 - x1, dy = y2 - y1;
+  const len2 = dx * dx + dy * dy || 1;
+  let t = ((b.x - x1) * dx + (b.y - y1) * dy) / len2;
+  t = Math.max(0, Math.min(1, t));
+  const cx = x1 + dx * t, cy = y1 + dy * t;
+  let nx = b.x - cx, ny = b.y - cy;
+  const d = Math.hypot(nx, ny);
+  if (d > BR) return false;
+  if (d < 0.001) { b.vy = -b.vy * 0.85; return true; }
+  nx /= d; ny /= d;
+  b.x = cx + nx * (BR + 0.3);
+  b.y = cy + ny * (BR + 0.3);
+  const vn = b.vx * nx + b.vy * ny;
+  b.vx -= 2 * vn * nx * 0.86;
+  b.vy -= 2 * vn * ny * 0.86;
+  return Math.abs(vn) > 40;
+}
+
+function sliderRect(o) {
+  const k = Math.sin(game.t * o.speed) * (o.range / 2);
+  return {
+    x: o.x + (o.axis === "x" ? k : 0) - o.w / 2,
+    y: o.y + (o.axis === "y" ? k : 0) - o.h / 2,
+    w: o.w, h: o.h,
+  };
+}
+
 function integrate(b, h, dt) {
   const damp = Math.pow(0.5, dt * FRICTION);
   b.vx *= damp;
@@ -297,6 +331,34 @@ function integrate(b, h, dt) {
   if (b.y - BR < ROOM.y) { b.y = ROOM.y + BR; b.vy = Math.abs(b.vy) * 0.78; tap = true; }
   if (b.y + BR > ROOM.y + ROOM.h) { b.y = ROOM.y + ROOM.h - BR; b.vy = -Math.abs(b.vy) * 0.78; tap = true; }
   for (const blk of h.blocks) if (hitBlock(b, blk)) tap = true;
+
+  for (const o of h.obstacles || []) {
+    if (o.type === "slider") {
+      if (hitBlock(b, sliderRect(o))) tap = true;
+    } else if (o.type === "mill") {
+      const a0 = game.t * o.speed;
+      for (let i = 0; i < o.arms; i++) {
+        const a = a0 + (i / o.arms) * Math.PI * 2;
+        const hx = o.x + Math.cos(a) * o.r * 0.16;
+        const hy = o.y + Math.sin(a) * o.r * 0.16;
+        const tx = o.x + Math.cos(a) * o.r;
+        const ty = o.y + Math.sin(a) * o.r;
+        if (hitSegment(b, hx, hy, tx, ty)) tap = true;
+      }
+    } else if (o.type === "ramp") {
+      // schans: de bal krijgt een zetje in de richting van de pijl
+      if (b.x > o.x - o.w / 2 && b.x < o.x + o.w / 2 &&
+          b.y > o.y - o.h / 2 && b.y < o.y + o.h / 2 &&
+          Math.hypot(b.vx, b.vy) > 150 &&
+          (o.cool === undefined || game.t - o.cool > 0.7)) {
+        o.cool = game.t;
+        b.vx += Math.cos(o.angle) * 320;
+        b.vy += Math.sin(o.angle) * 320;
+        spawnRing(b.x, b.y, activeColor().rgb, 26);
+        SFX.tick();
+      }
+    }
+  }
   if (tap && Math.hypot(b.vx, b.vy) > 140) SFX.wall();
 }
 
@@ -904,6 +966,89 @@ function drawBlocks(h) {
   }
 }
 
+function drawObstacles(h) {
+  for (const o of h.obstacles || []) {
+    if (o.type === "mill") {
+      // schaduw, sokkel en wieken
+      ctx.fillStyle = "rgba(0,14,12,.32)";
+      ctx.beginPath(); ctx.ellipse(o.x + 5, o.y + 7, o.r * 0.9, o.r * 0.5, 0, 0, Math.PI * 2); ctx.fill();
+
+      ctx.fillStyle = "#2b1f3d";
+      ctx.beginPath(); ctx.arc(o.x, o.y, o.r * 0.2, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = "rgba(120,240,255,.35)"; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(o.x, o.y, o.r * 0.2, 0, Math.PI * 2); ctx.stroke();
+
+      const a0 = game.t * o.speed;
+      for (let i = 0; i < o.arms; i++) {
+        const a = a0 + (i / o.arms) * Math.PI * 2;
+        ctx.save();
+        ctx.translate(o.x, o.y);
+        ctx.rotate(a);
+        const g = ctx.createLinearGradient(0, 0, o.r, 0);
+        g.addColorStop(0, "#f2f6ff");
+        g.addColorStop(0.55, "#c3d2e6");
+        g.addColorStop(1, "#8fa3bd");
+        ctx.fillStyle = g;
+        roundRect(0, -7, o.r, 14, 6); ctx.fill();
+        ctx.strokeStyle = "rgba(30,26,40,.55)"; ctx.lineWidth = 1.6;
+        roundRect(0, -7, o.r, 14, 6); ctx.stroke();
+        ctx.fillStyle = i % 2 ? "#ff4d8d" : "#45e0ff";
+        roundRect(o.r - 16, -6, 12, 12, 4); ctx.fill();
+        ctx.restore();
+      }
+
+      ctx.fillStyle = "#e8f2ff";
+      ctx.beginPath(); ctx.arc(o.x, o.y, 6, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = "rgba(30,26,40,.5)"; ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.arc(o.x, o.y, 6, 0, Math.PI * 2); ctx.stroke();
+    } else if (o.type === "slider") {
+      const r = sliderRect(o);
+      // rails waarover het blok schuift
+      const along = o.axis === "x"
+        ? { x: o.x - o.range / 2 - o.w / 2, y: o.y, w: o.range + o.w, h: 6 }
+        : { x: o.x, y: o.y - o.range / 2 - o.h / 2, w: 6, h: o.range + o.h };
+      ctx.fillStyle = "rgba(10,30,26,.35)";
+      roundRect(along.x - (o.axis === "x" ? 0 : 3), along.y - (o.axis === "x" ? 3 : 0),
+                along.w, along.h, 3); ctx.fill();
+
+      ctx.fillStyle = "rgba(0,14,12,.35)";
+      roundRect(r.x + 5, r.y + 8, r.w, r.h, 14); ctx.fill();
+      const g = ctx.createLinearGradient(r.x, r.y, r.x + r.w, r.y + r.h);
+      g.addColorStop(0, "#4a3a63");
+      g.addColorStop(0.5, "#31253f");
+      g.addColorStop(1, "#1d1529");
+      ctx.fillStyle = g;
+      roundRect(r.x, r.y, r.w, r.h, 14); ctx.fill();
+      ctx.strokeStyle = "rgba(255,120,200,.55)"; ctx.lineWidth = 2;
+      roundRect(r.x, r.y, r.w, r.h, 14); ctx.stroke();
+      ctx.fillStyle = "rgba(120,240,255,.30)";
+      roundRect(r.x + 6, r.y + 6, r.w - 12, 4, 2); ctx.fill();
+    } else if (o.type === "ramp") {
+      ctx.save();
+      ctx.translate(o.x, o.y);
+      ctx.rotate(o.angle);
+      ctx.fillStyle = "rgba(0,14,12,.3)";
+      roundRect(-o.w / 2 + 4, -o.h / 2 + 6, o.w, o.h, 12); ctx.fill();
+      const g = ctx.createLinearGradient(-o.w / 2, 0, o.w / 2, 0);
+      g.addColorStop(0, "rgba(69,224,255,.30)");
+      g.addColorStop(1, "rgba(69,224,255,.06)");
+      ctx.fillStyle = g;
+      roundRect(-o.w / 2, -o.h / 2, o.w, o.h, 12); ctx.fill();
+      ctx.strokeStyle = "rgba(120,240,255,.55)"; ctx.lineWidth = 2;
+      roundRect(-o.w / 2, -o.h / 2, o.w, o.h, 12); ctx.stroke();
+      const pulse = 0.5 + 0.5 * Math.sin(game.t * 4);
+      ctx.fillStyle = `rgba(255,255,255,${0.30 + pulse * 0.35})`;
+      for (let i = -1; i <= 1; i++) {
+        const bx = i * 22;
+        ctx.beginPath();
+        ctx.moveTo(bx - 9, -16); ctx.lineTo(bx + 6, 0); ctx.lineTo(bx - 9, 16);
+        ctx.lineTo(bx - 2, 0); ctx.closePath(); ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+}
+
 function drawHole(h) {
   const b = game.ball;
   const near = Math.hypot(b.x - h.hole.x, b.y - h.hole.y);
@@ -1398,6 +1543,7 @@ function draw() {
 
   drawField(h);
   drawBlocks(h);
+  drawObstacles(h);
   drawHole(h);
   drawAim();
   drawBall();
