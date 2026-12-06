@@ -20,9 +20,10 @@ Works on **x86_64** (old laptops, mini-PCs) and **ARM64** (Raspberry Pi 4/5).
 | ![Live tv](docs/screenshots/03-live-tv-en.jpg) | ![Radio](docs/screenshots/07-radio-overlay-nl.jpg) |
 | ![Zijbalk met navigatie](docs/screenshots/05-sidebar-en.jpg) | ![Radiospeler](docs/screenshots/04-radio-player.jpg) |
 
-*Screenshots van de echte box. De "Verder kijken"-rij is geblurd (kijklijst is
-persoonlijk); de rest is echt. De UI is standaard Engels — de Nederlandse
-variant staat in de [i18n-sectie](#taal-i18n).*
+*Screenshots van de echte box. De "Verder kijken"-rij is precies wat de app
+doet, dus die staat er ongewijzigd op (het is mijn eigen kijklijst; er staat
+geen ip, hostnaam of accountnaam op de foto's). De UI is standaard Engels — de
+Nederlandse variant staat in de [i18n-sectie](#taal-i18n).*
 
 ## Wat je krijgt
 
@@ -262,8 +263,9 @@ Controleer het zelf voor je pusht:
 git grep -nEi "cookie|token|password|api[_-]?key|/home/|192\.168\." || echo "schoon"
 ```
 
-De screenshots in `docs/screenshots/` zijn van de echte box; de kijklijst is
-geblurd en er staat geen ip, hostnaam of accountnaam op.
+De screenshots in `docs/screenshots/` zijn van de echte box. De kijklijst is
+bewust zichtbaar — dat ís de feature — maar er staat geen ip, hostnaam,
+accountnaam of e-mailadres op.
 
 ## Problemen oplossen
 
