@@ -5,7 +5,7 @@
   gebruiker, wachtwoord) zijn vervangen door placeholders.
 -->
 
-# Plasma Bigscreen widget — status & handoff
+# CleanBigscreen — status & handoff
 
 Laatst bijgewerkt: 2026-12-06 (repo CleanBigscreen + install.sh voor x86_64/ARM64)
 Machine: `<user>@<tvbox-ip>` (hostnaam en wachtwoord weggelaten), plasmoid
@@ -32,6 +32,30 @@ Machine: `<user>@<tvbox-ip>` (hostnaam en wachtwoord weggelaten), plasmoid
 | `~/.local/share/verderkijken/*.py` (verderkijken-json, nieuw-json) | data-helpers + caches |
 
 ## Wat opgelost is
+
+### Taal (i18n): Engels is de bron, Nederlands de vertaling
+
+De QML gebruikte hardcoded Nederlandse teksten ("Verder kijken", "Zoeken…"), dus een
+Engelse desktop kreeg alsnog Nederlands te zien. Nu is Engels de `msgid`
+(`i18nd("cleanbigscreen", "Continue watching")`) en staat de Nederlandse vertaling in
+`locale/nl.po` → `~/.local/share/locale/nl/LC_MESSAGES/cleanbigscreen.mo`. Zonder
+catalogus voor de actieve taal blijft de Engelse tekst staan; er is dus geen enkele
+weg waarlangs een Engelse desktop Nederlands te zien krijgt.
+
+Twee dingen bleken niet in QML te zitten en zijn apart gefixt:
+
+- **Radiospeler (HTML)**: `"Verbinden…"` en `"Stream niet bereikbaar"` stonden hard in
+  de JS. Die zitten nu in de `TEXT`-tabel (`en`/`nl`).
+- **Chromium**: een webapp onthoudt de taal in zijn profiel. Met de hand getest:
+  `LANG=en_GB` + plasmashell-herstart gaf een Engelse UI, maar de radiospeler bleef
+  Nederlands én Chromium bood "Dutch → English" aan. Daarom geven `radio-open` en
+  `webapp-open` de sessietaal nu expliciet mee (`cbs_lang_tag()` in
+  `chromium-lib.sh`): `--lang=nl-NL` en `?lang=nl-NL` in de URL van de speler.
+  `--disable-features=Translate,TranslateUI` haalt de vertaalbubbel weg.
+
+De datum in de klok volgt de Plasma-regio-instellingen, niet de UI-taal: een Engelse
+UI kan dus "zondag 6 december" tonen. Zendernamen/ondertitels komen uit
+`config/*.json` en zijn data, geen UI.
 
 ### Zoeken (KRunner-hijack)
 `DesktopView::handleKRunnerTextInput()` in plasmashell stuurde elke losse letter naar

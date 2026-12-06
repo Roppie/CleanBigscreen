@@ -185,9 +185,21 @@ die gecompileerd naar `~/.local/share/locale/nl/LC_MESSAGES/cleanbigscreen.mo`.
   PR).
 
 Alle teksten die CleanBigscreen zelf toevoegt staan in
-`locale/cleanbigscreen.pot` (8 strings: rijen, tegels, zoekplaceholder). De
-radiospeler (HTML) doet hetzelfde met `navigator.language` en een eigen
-`TEXT`-tabel.
+`locale/cleanbigscreen.pot` (8 strings: rijen, tegels, zoekplaceholder).
+
+Ook de **webapps en de radiospeler** volgen de sessietaal. Chromium onthoudt
+zijn taal in het profiel, dus zonder ingrijpen bleef een webapp in de oude taal
+staan nadat je KDE van taal veranderde. Daarom geven `radio-open` en
+`webapp-open` de taal expliciet mee:
+
+```bash
+--lang=nl-NL                                   # Chromium zelf
+file:///…/radio-player.generated.html?lang=nl-NL   # radiospeler
+```
+
+De radiospeler leest die `?lang=`-parameter en valt in een gewone browser terug
+op `navigator.language`. Chromium's "pagina vertalen?"-bubbel staat uit
+(`--disable-features=Translate`), zodat er nooit iets ongemerkt vertaald wordt.
 
 Zendernamen en ondertitels zijn **data**, geen UI: die komen uit
 `config/channels.json` en `config/radio.json` en blijven zoals je ze zelf
