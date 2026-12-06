@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Plex
+Comment=Plex — eigen mediaserver (HTPC als die er is, anders de webapp)
+Exec=@BIN@/plex-htpc
+Icon=webapp-plex
+StartupWMClass=Plex HTPC
+Terminal=false
+Categories=AudioVideo;Video;Network;

@@ -1,0 +1,168 @@
+#!/usr/bin/env python3
+"""Onthoud welke YouTube-video's op DEZE machine in VacuumTube geopend zijn.
+
+VacuumTube hervat zelf op de juiste positie als je dezelfde link opnieuw opent,
+dus een URL is genoeg. Er is geen percentage beschikbaar: pct blijft 0 en dan
+toont de rij geen voortgangsbalkje.
+
+Gebruik:
+    vt-history add <url>     # aangeroepen door webapp-open
+    vt-history sync          # video's uit de Chromium-historiek erbij zoeken
+    vt-history list          # JSON, nieuwste eerst
+"""
+import json, os, re, shutil, sqlite3, sys, tempfile, urllib.request
+from datetime import datetime, timedelta, timezone
+
+HOME = os.path.expanduser("~")
+STORE = os.path.join(HOME, ".local/share/verderkijken/vacuumtube.json")
+MAX = 60
+ID_RE = re.compile(r"(?:[?&]v=|youtu\.be/|/shorts/|/embed/|/live/)([A-Za-z0-9_-]{11})")
+# Chromium bewaart tijdstippen in microseconden sinds 1601-01-01.
+CHROME_EPOCH = datetime(1601, 1, 1, tzinfo=timezone.utc)
+# Profielen waarin naar YouTube gekeken kan worden (TV-webapp eerst).
+BROWSER_PROFILES = [
+    os.path.join(HOME, ".local/share/webapps/youtube/Default/History"),
+    os.path.join(HOME, ".config/chromium/Default/History"),
+]
+BROWSER_HOURS = 72
+
+
+def load():
+    try:
+        with open(STORE) as f:
+            data = json.load(f)
+        return data if isinstance(data, list) else []
+    except Exception:
+        return []
+
+
+def save(data):
+    os.makedirs(os.path.dirname(STORE), exist_ok=True)
+    tmp = STORE + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(data[:MAX], f, ensure_ascii=False, indent=1)
+    os.replace(tmp, STORE)
+
+
+def oembed(vid):
+    """Titel + kanaal zonder API-key. Best effort."""
+    url = ("https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v="
+           + vid + "&format=json")
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=6) as r:
+            d = json.load(r)
+        return d.get("title") or "", d.get("author_name") or ""
+    except Exception:
+        return "", ""
+
+
+def browser_recent(limit=30):
+    """(tijdstip, video-id) van video's die in de YouTube-webapp geopend zijn.
+
+    De webapp speelt van alles af zonder dat webapp-open eraan te pas komt
+    (video kiezen in de Leanback-interface), dus lezen we de Chromium-historiek.
+    """
+    found = []
+    for src in BROWSER_PROFILES:
+        if not os.path.exists(src):
+            continue
+        tmpdir = tempfile.mkdtemp(prefix="vt-history-")
+        rows = []
+        try:
+            for suffix in ("", "-wal"):
+                if os.path.exists(src + suffix):
+                    shutil.copy2(src + suffix, os.path.join(tmpdir, "History" + suffix))
+            db = sqlite3.connect(os.path.join(tmpdir, "History"))
+            rows = db.execute(
+                "select url, last_visit_time from urls where url like '%watch%' "
+                "order by last_visit_time desc limit 300").fetchall()
+            db.close()
+        except Exception:
+            rows = []
+        finally:
+            shutil.rmtree(tmpdir, ignore_errors=True)
+
+        for url, stamp in rows:
+            match = ID_RE.search(url or "")
+            if not match:
+                continue
+            try:
+                seen_at = CHROME_EPOCH + timedelta(microseconds=int(stamp or 0))
+            except (TypeError, ValueError, OverflowError):
+                continue
+            if (datetime.now(timezone.utc) - seen_at).total_seconds() > BROWSER_HOURS * 3600:
+                continue
+            found.append((seen_at, match.group(1)))
+
+    found.sort(key=lambda pair: pair[0], reverse=True)
+    unique, out = set(), []
+    for seen_at, vid in found:
+        if vid in unique:
+            continue
+        unique.add(vid)
+        out.append((seen_at, vid))
+    return out[:limit]
+
+
+def main():
+    if len(sys.argv) < 2:
+        print(__doc__)
+        return 2
+    cmd = sys.argv[1]
+
+    if cmd == "add":
+        if len(sys.argv) < 3:
+            return 2
+        m = ID_RE.search(sys.argv[2])
+        if not m:
+            return 0
+        vid = m.group(1)
+        data = load()
+        data = [e for e in data if e.get("id") != vid]
+        title, channel = oembed(vid)
+        data.insert(0, {
+            "id": vid,
+            "title": title or vid,
+            "channel": channel,
+            "poster": "https://i.ytimg.com/vi/%s/hqdefault.jpg" % vid,
+            "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        })
+        save(data)
+        return 0
+
+    if cmd == "sync":
+        data = load()
+        known = {e.get("id") for e in data}
+        added = 0
+        for seen_at, vid in browser_recent():
+            if vid in known:
+                continue
+            title, channel = oembed(vid)
+            data.append({
+                "id": vid,
+                "title": title or vid,
+                "channel": channel,
+                "poster": "https://i.ytimg.com/vi/%s/hqdefault.jpg" % vid,
+                "ts": seen_at.isoformat(timespec="seconds"),
+            })
+            known.add(vid)
+            added += 1
+            if added >= 12:
+                break
+        if added:
+            data.sort(key=lambda e: e.get("ts") or "", reverse=True)
+            save(data)
+        print("%d nieuwe video('s) uit de YouTube-webapp" % added)
+        return 0
+
+    if cmd == "list":
+        print(json.dumps(load(), ensure_ascii=False))
+        return 0
+
+    print(__doc__)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

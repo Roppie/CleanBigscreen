@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=wedotv
+Comment=wedotv — live themakanalen en on-demand
+Exec=@BIN@/webapp-open https://www.wedotv.com/
+Icon=webapp-wedotv
+StartupWMClass=webapp-www-wedotv-com
+Terminal=false
+Categories=AudioVideo;Video;Network;

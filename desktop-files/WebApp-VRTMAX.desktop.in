@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=VRT MAX
+Comment=VRT MAX — live en on-demand (VRT)
+Exec=@BIN@/webapp-open https://www.vrt.be/vrtmax/
+Icon=webapp-vrt-max
+StartupWMClass=webapp-vrt-be
+Terminal=false
+Categories=AudioVideo;Video;Network;

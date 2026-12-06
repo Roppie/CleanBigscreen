@@ -1,0 +1,21 @@
+[
+  { "name": "VRT 1",             "sub": "VRT MAX",   "color": "#d6001c", "url": "https://www.vrt.be/vrtmax/livestream/video/vrt1/" },
+  { "name": "VRT CANVAS",        "sub": "VRT MAX",   "color": "#2f2f33", "url": "https://www.vrt.be/vrtmax/livestream/video/vrt-canvas/" },
+  { "name": "Ketnet",            "sub": "VRT MAX",   "color": "#ff6a13", "url": "https://www.vrt.be/vrtmax/livestream/video/ketnet/" },
+  { "name": "Ketnet JR",         "sub": "VRT MAX",   "color": "#00a5a8", "url": "https://www.vrt.be/vrtmax/livestream/video/ketnet-jr/" },
+  { "name": "Sporza",            "sub": "Sporza",    "color": "#00954c", "url": "https://sporza.be/nl/live/" },
+  { "name": "VTM 1",             "sub": "VTM GO",    "color": "#e4002b", "url": "https://vtm.be/vtmgo/live-kijken/vtm" },
+  { "name": "VTM 2",             "sub": "VTM GO",    "color": "#8a1a8a", "url": "https://vtm.be/vtmgo/live-kijken/vtm2" },
+  { "name": "VTM 3",             "sub": "VTM GO",    "color": "#0091d5", "url": "https://vtm.be/vtmgo/live-kijken/vtm3" },
+  { "name": "VTM 4",             "sub": "VTM GO",    "color": "#c98a00", "url": "https://vtm.be/vtmgo/live-kijken/vtm4" },
+  { "name": "Play",              "sub": "Play",      "color": "#5b2d8e", "url": "https://www.play.tv/live-kijken/play" },
+  { "name": "WTV",               "sub": "Focus WTV", "color": "#0072ce", "url": "https://focus-wtv.be/wtv-live" },
+  { "name": "Red Bull TV",       "sub": "Red Bull",  "color": "#db0a40", "url": "https://www.redbull.com/int-en/tv" },
+  { "name": "PBS",               "sub": "PBS",       "color": "#20499a", "url": "https://www.pbs.org/livestream/" },
+  { "name": "Plex",              "sub": "Live tv",   "color": "#cc7a00", "url": "https://watch.plex.tv/live-tv" },
+  { "name": "RTBF Auvio",        "sub": "Live",      "color": "#c9a227", "url": "https://auvio.rtbf.be/direct" },
+  { "name": "wedotv",            "sub": "Live",      "color": "#e2001a", "url": "https://www.wedotv.com/" },
+  { "name": "NASA+",             "sub": "Live",      "color": "#0b3d91", "url": "https://www.nasa.gov/live" },
+  { "name": "Nick Jr.",          "sub": "Live",      "color": "#f9a01b", "url": "https://www.youtube.com/@NickJr/live" },
+  { "name": "Cartoon Network",   "sub": "Live",      "color": "#1c1c1c", "url": "https://www.youtube.com/@CartoonNetworkUK/live" }
+]

@@ -1,0 +1,19 @@
+[Unit]
+Description=Tvbox bijwerken vanaf GitHub (git pull + herinstallatie)
+Documentation=https://github.com/<jouw-gebruikersnaam>/tvbox
+# In de gebruikersmanager bestaat network-online.target niet; de timer start
+# daarom pas ~2 minuten na het inloggen. Is er dan nog geen netwerk, dan faalt
+# de pull gewoon en probeert de volgende ronde het opnieuw.
+ConditionPathIsDirectory=%h/.local/share/tvbox/.git
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/.local/share/tvbox
+Nice=15
+IOSchedulingClass=idle
+# --ff-only: nooit een merge-commit maken op een machine waar je zelf niets
+# commit. Lukt het niet (vuile checkout, conflicten), dan blijft de tv werken
+# met de huidige versie.
+ExecStart=/usr/bin/git -C %h/.local/share/tvbox pull --ff-only --quiet
+ExecStart=/bin/bash %h/.local/share/tvbox/install.sh --update
+TimeoutStartSec=10min

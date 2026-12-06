@@ -1,0 +1,10 @@
+[Unit]
+Description=2x per dag de Verder kijken/Nieuw-lijsten verversen
+
+[Timer]
+OnCalendar=*-*-* 06,18:00:00
+RandomizedDelaySec=15min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Play
+Comment=Play — live en on-demand
+Exec=@BIN@/webapp-open https://www.play.tv/live-kijken
+Icon=webapp-play-go
+StartupWMClass=webapp-www-play-tv
+Terminal=false
+Categories=AudioVideo;Video;Network;

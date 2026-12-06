@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=RTBF Auvio
+Comment=RTBF Auvio — Franstalige omroep (live en on-demand)
+Exec=@BIN@/webapp-open https://auvio.rtbf.be/
+Icon=webapp-rtbf-auvio
+StartupWMClass=webapp-auvio-rtbf-be
+Terminal=false
+Categories=AudioVideo;Video;Network;

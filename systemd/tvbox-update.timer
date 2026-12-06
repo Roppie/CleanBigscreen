@@ -1,0 +1,14 @@
+[Unit]
+Description=Tvbox automatisch bijwerken (bij opstarten en daarna elke 6 uur)
+
+[Timer]
+# Niet meteen bij het booten: Plasma Bigscreen moet eerst rustig starten.
+OnBootSec=2min
+OnUnitActiveSec=6h
+AccuracySec=5min
+# Persistent=true haalt een gemiste run in na een lange slaapstand; zet dit op
+# false als je de box vaak zonder netwerk aanzet.
+Persistent=false
+
+[Install]
+WantedBy=timers.target

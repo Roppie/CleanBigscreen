@@ -1,0 +1,305 @@
+// SPDX-FileCopyrightText: 2015 Marco Martin <mart@kde.org>
+// SPDX-FileCopyrightText: 2019 Aditya Mehra <aix.m@outlook.com>
+// SPDX-FileCopyrightText: 2025 Devin Lin <devin@kde.org>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import QtQuick
+import QtQuick.Layouts
+import QtQuick.Controls as Controls
+import QtQuick.Window
+import Qt5Compat.GraphicalEffects
+import org.kde.taskmanager as TaskManager
+
+import org.kde.plasma.plasmoid
+import org.kde.plasma.core as PlasmaCore
+import org.kde.kquickcontrolsaddons
+import org.kde.private.biglauncher
+import org.kde.bigscreen.controllerhandler as ControllerHandler
+import org.kde.bigscreen.shell as BigscreenShell
+import org.kde.bigscreen as Bigscreen
+
+import "launcher"
+import "homeoverlay"
+import "search" as Search
+import "live" as Live
+
+ContainmentItem {
+    id: root
+    Layout.minimumWidth: Screen.desktopAvailableWidth
+    Layout.minimumHeight: Screen.desktopAvailableHeight * 0.6
+
+    property Item wallpaper
+
+    // Typen op het homescreen mag plasmashell's DesktopView-zoekfunctie niet
+    // triggeren: die opent KRunner als losse zwarte plaat en steelt daarna de
+    // toetsaanslagen van ons eigen (transparante) zoekvenster. Losse
+    // teksttoetsen slikken we hier in; sneltoetsen met modifiers blijven werken.
+    Keys.onPressed: (event) => {
+        // Alleen als het homescreen zelf het actieve venster is. Zodra een
+        // app (Chromium, VacuumTube, VTM-login) focus heeft, mogen wij geen
+        // toetsen slikken of de zoekoverlay openen.
+        if (!root.Window.active)
+            return;
+        if (event.modifiers === Qt.NoModifier
+                && event.text.length > 0
+                && event.text.charCodeAt(0) >= 0x20) {
+            event.accepted = true;
+            // Niet typen in de zoekbalk als er al een overlay open staat.
+            if (!searchOverlay.visible && !searchOverlay.active
+                    && !liveOverlay.active && !homeOverlayWindow.visible) {
+                searchOverlay.showOverlayWithText(event.text);
+            }
+        }
+    }
+
+    function configureWallpaper() {
+        Plasmoid.internalAction("configure").trigger();
+    }
+
+    function activateHome() {
+        if (homeOverlayWindow.visible) {
+            homeOverlayWindow.hideOverlay();
+        } else {
+            homeOverlayWindow.showOverlay();
+        }
+    }
+
+    // Action for when Meta key is pressed
+    Plasmoid.onActivated: {
+        root.activateHome();
+    }
+
+    Connections {
+        target: BigLauncherDbusAdapterInterface
+
+        function onActivateWallpaperSelectorRequested() {
+            root.configureWallpaper();
+        }
+
+        // Sync D-Bus configuration changes to Plasmoid.configuration
+        function onUseColoredTilesChanged(coloredTiles) {
+            Plasmoid.configuration.coloredTiles = coloredTiles;
+        }
+        function onUseWallpaperBlurChanged(wallpaperBlur) {
+            Plasmoid.configuration.wallpaperBlur = wallpaperBlur;
+        }
+    }
+
+    Connections {
+        target: Shortcuts
+
+        function onToggleHomeScreen() {
+            if (homeOverlayWindow.visible) {
+                homeOverlayWindow.hideOverlay();
+            }
+            tasksModel.minimizeAllTasks();
+        }
+    }
+
+    Connections {
+        target: Plasmoid
+
+        function onOpenTasksRequested() {
+            homeOverlayWindow.showOverlay();
+            homeOverlayWindow.openTasks();
+        }
+
+        function onOpenSearchRequested() {
+            searchOverlay.showOverlay();
+        }
+
+        function onOpenHomeOverlayRequested() {
+            homeOverlayWindow.showOverlay();
+        }
+
+        function onMinimizeAllTasksRequested() {
+            tasksModel.minimizeAllTasks();
+        }
+    }
+
+    Connections {
+        target: ControllerHandler.ControllerHandlerStatus
+
+        function onHomeActionRequested() {
+            root.activateHome();
+        }
+
+        function onSdlControllerAdded(name) {
+            Plasmoid.showOSD(i18n("Controller added: %1", name), "input-gamepad-symbolic");
+        }
+
+        function onSdlControllerRemoved(name) {
+            Plasmoid.showOSD(i18n("Controller removed: %1", name), "input-gamepad-symbolic");
+        }
+
+        function onCecControllerAdded(name) {
+            Plasmoid.showOSD(i18n("Remote added: %1", name), "input-tvremote-symbolic");
+        }
+
+        function onCecControllerRemoved(name) {
+            Plasmoid.showOSD(i18n("Remote removed: %1", name), "input-tvremote-symbolic");
+        }
+
+        function onInputSuppressedChanged(suppressed, automatic) {
+            const systemTakingOver = i18n("System taking over controller input");
+            if (automatic) {
+                if (suppressed) {
+                    Plasmoid.showOSD(i18n("Application taking over controller input"), "input-gamepad-symbolic");
+                } else {
+                    Plasmoid.showOSD(systemTakingOver, "input-gamepad-symbolic");
+                }
+            }
+        }
+    }
+
+    // Trigger home overlay for back action
+    Bigscreen.BackHandler.onActivated: {
+        if (searchOverlay.active || liveOverlay.active) {
+            return; // de overlay sluit zichzelf al
+        }
+        homeOverlayWindow.showOverlay();
+    }
+
+    Containment.onAppletAdded: (applet, x, y) => {
+        addApplet(applet, x, y);
+    }
+
+    PowerManagementItem {
+        id: pmInhibitItem
+        inhibit: BigscreenShell.Settings.pmInhibitionEnabled
+    }
+
+    Component.onCompleted: {
+        for (var i in Plasmoid.applets) {
+            root.addApplet(Plasmoid.applets[i], -1, -1)
+        }
+    }
+
+    function addApplet(applet, x, y) {
+        print("Applet added: " + applet + " " + applet.title)
+        var container = appletContainerComponent.createObject(appletsLayout)
+
+        const appletItem = root.itemFor(applet);
+        appletItem.parent = container;
+        container.applet = appletItem;
+        appletItem.anchors.fill = container;
+        appletItem.visible = true;
+        appletItem.expanded = false;
+    }
+
+    Component {
+        id: appletContainerComponent
+        Item {
+            property Item applet
+            visible: applet && applet.status !== PlasmaCore.Types.HiddenStatus && applet.status !== PlasmaCore.Types.PassiveStatus
+            Layout.fillHeight: true
+            Layout.fillWidth: true
+            Layout.alignment: Qt.AlignHCenter | Qt.AlignVCenter
+        }
+    }
+
+    TaskManager.TasksModel {
+        id: tasksModel
+        filterByVirtualDesktop: false
+        filterByActivity: false
+        filterNotMaximized: false
+        filterByScreen: false
+        filterHidden: true
+        groupMode: TaskManager.TasksModel.GroupDisabled
+
+        function minimizeAllTasks() {
+            for (var i = 0; i < tasksModel.count; i++) {
+                const idx = tasksModel.makeModelIndex(i);
+                tasksModel.requestToggleMinimized(idx);
+            }
+        }
+    }
+
+    // Shell windows
+    StartupFeedbackWindow {
+        id: feedbackWindow
+    }
+
+    Search.SearchOverlay {
+        id: searchOverlay
+        fallbackFocus: homeScreen.firstFocusItem
+    }
+
+    Live.LiveOverlay {
+        id: liveOverlay
+        fallbackFocus: homeScreen.firstFocusItem
+    }
+
+    Live.RadioOverlay {
+        id: radioOverlay
+        fallbackFocus: homeScreen.firstFocusItem
+    }
+
+    FavoritesManager {
+        id: favsManagerWindowView
+    }
+
+    HomeOverlayWindow {
+        id: homeOverlayWindow
+
+        onMinimizeAllTasksRequested: tasksModel.minimizeAllTasks()
+        onSearchRequested: searchOverlay.showOverlay()
+        onLiveTvRequested: liveOverlay.showOverlay()
+        onRadioRequested: radioOverlay.showOverlay()
+        onSettingsRequested: Plasmoid.openSettings()
+    }
+
+    // Homescreen background - only loaded when wallpaperBlur setting is enabled
+    Loader {
+        id: wallpaperBlurLoader
+        anchors.fill: parent
+        active: Plasmoid.configuration.wallpaperBlur
+
+        sourceComponent: Item {
+            id: wallpaperBlur
+            anchors.fill: parent
+
+            // Only take samples from wallpaper when we need the blur for performance
+            ShaderEffectSource {
+                id: controlledWallpaperSource
+                anchors.fill: parent
+
+                sourceItem: Plasmoid.wallpaperGraphicsObject
+                live: blur.visible
+                hideSource: false
+                visible: false
+            }
+
+            // Wallpaper blur
+            // We attempted to use MultiEffect in the past, but it had very poor performance
+            FastBlur {
+                id: blur
+                radius: 50
+                cached: true
+                source: controlledWallpaperSource
+                anchors.fill: parent
+                visible: true // Don't load and unload, which is laggy
+                opacity: homeScreen.blurBackground ? 1 : 0
+
+                Behavior on opacity { NumberAnimation { duration: 500 } }
+            }
+        }
+    }
+
+    // Background darken scrim
+    Rectangle {
+        anchors.fill: parent
+        color: 'black'
+        opacity: homeScreen.darkenBackground ? 0.7 : 0.4
+        Behavior on opacity { NumberAnimation { duration: 500 } }
+    }
+
+    // The homescreen's contents
+    HomeScreen {
+        id: homeScreen
+        anchors.fill: parent
+        onLiveTvRequested: liveOverlay.showOverlay()
+        onSearchRequested: searchOverlay.showOverlay()
+        onRadioRequested: radioOverlay.showOverlay()
+    }
+}

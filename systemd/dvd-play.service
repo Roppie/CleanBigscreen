@@ -1,0 +1,6 @@
+[Unit]
+Description=DVD automatisch afspelen
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/dvd-play

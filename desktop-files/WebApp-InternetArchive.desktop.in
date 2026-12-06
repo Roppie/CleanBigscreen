@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Internet Archive
+Comment=Internet Archive — gratis films en series
+Exec=@BIN@/webapp-open https://archive.org/details/movies
+Icon=webapp-internet-archive
+StartupWMClass=webapp-archive-org
+Terminal=false
+Categories=AudioVideo;Video;Network;

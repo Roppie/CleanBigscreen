@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Cartoon Network
+Comment=Cartoon Network — live tekenfilms (YouTube-livestream)
+Exec=@BIN@/webapp-open https://www.youtube.com/@CartoonNetworkUK/live
+Icon=webapp-cartoon-network
+StartupWMClass=webapp-youtube-tv
+Terminal=false
+Categories=AudioVideo;Video;Network;

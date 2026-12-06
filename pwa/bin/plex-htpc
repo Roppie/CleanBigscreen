@@ -1,0 +1,52 @@
+#!/bin/bash
+# plex-htpc — start Plex HTPC als enige tv-app (native flatpak).
+#
+# Plex HTPC is een native app van ~300 MB; als je daarna een webapp opent is
+# hij niet meer nodig. Daarom sluit deze wrapper eerst de andere tv-apps, net
+# zoals webapp-open dat doet. Het radiovenster blijft staan.
+#
+# De flatpak heeft alleen de x11-socket (geen wayland), dus Plex loopt altijd
+# via XWayland: DISPLAY/XAUTHORITY moeten kloppen, ook als dit script buiten
+# de grafische sessie (ssh, systemd) gestart wordt. Zonder DISPLAY stopt
+# plex-bin met "Aborted (core dumped)".
+#
+# Plex HTPC bestaat alleen voor x86_64. Op ARM (Raspberry Pi) of als de
+# flatpak niet geïnstalleerd is, valt dit script terug op de Plex-webapp in
+# Chromium — zelfde tegel, zelfde login, geen native build nodig.
+#
+# SPDX-License-Identifier: MIT
+set -u
+
+BIN="$(dirname "$(readlink -f "$0")")"
+PLEX_URL="${TVBOX_PLEX_URL:-https://app.plex.tv/desktop}"
+
+have_htpc() {
+    command -v flatpak >/dev/null 2>&1 || return 1
+    flatpak info tv.plex.PlexHTPC >/dev/null 2>&1
+}
+
+if [ "$(uname -m)" != "x86_64" ] || ! have_htpc; then
+    exec "$BIN/webapp-open" "$PLEX_URL"
+fi
+
+# Al open? Dan alleen naar voren halen (geen tweede instantie).
+for id in $(kdotool search --name "" 2>/dev/null); do
+    if [ "$(kdotool getwindowclassname "$id" 2>/dev/null)" = "Plex HTPC" ]; then
+        kdotool windowactivate "$id" >/dev/null 2>&1 && exit 0
+    fi
+done
+
+"$HOME/.local/bin/tvapp-close-others" >/dev/null 2>&1 || true
+
+if [ -z "${XDG_RUNTIME_DIR:-}" ] && [ -d "/run/user/$(id -u)" ]; then
+    export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+fi
+if [ -z "${DISPLAY:-}" ]; then
+    export DISPLAY=":0"
+fi
+if [ -z "${XAUTHORITY:-}" ]; then
+    XAUTH="$(ls "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"/xauth_* 2>/dev/null | head -1)"
+    [ -n "$XAUTH" ] && export XAUTHORITY="$XAUTH"
+fi
+
+exec /usr/bin/flatpak run --branch=stable --arch=x86_64 --command=Plex tv.plex.PlexHTPC "$@"

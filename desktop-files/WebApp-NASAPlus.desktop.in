@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=NASA+
+Comment=NASA+ — livestreams en documentaires
+Exec=@BIN@/webapp-open https://plus.nasa.gov/
+Icon=webapp-nasa-plus
+StartupWMClass=webapp-plus-nasa-gov
+Terminal=false
+Categories=AudioVideo;Video;Network;

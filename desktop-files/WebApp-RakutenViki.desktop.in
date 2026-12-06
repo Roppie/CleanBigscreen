@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Rakuten Viki
+Comment=Rakuten Viki — Aziatische series en films
+Exec=@BIN@/webapp-open https://www.viki.com/
+Icon=webapp-viki
+StartupWMClass=webapp-www-viki-com
+Terminal=false
+Categories=AudioVideo;Video;Network;

@@ -1,0 +1,61 @@
+#!/bin/bash
+# dvd-play — speelt automatisch af wat er in het cd/dvd-station zit.
+#
+# Wordt gestart door de udev-regel (zie /etc/udev/rules.d/99-dvd-autoplay.rules)
+# zodra er een schijf ingelegd wordt. Standaard spelen we af met VLC
+# (licht en snel); wil je Kodi, zet dan "kodi" in
+# ~/.config/verderkijken/dvd-player.
+#
+# SPDX-License-Identifier: MIT
+set -u
+
+LOG="/tmp/dvd-play.log"
+exec >>"$LOG" 2>&1
+echo "--- $(date '+%F %T') dvd-play"
+
+# udev stuurt soms meerdere events: alleen de eerste doet het werk
+exec 9>/tmp/dvd-play.lock
+if ! flock -n 9; then
+    echo "al bezig - gestopt"
+    exit 0
+fi
+
+DEV="/dev/sr0"
+[ -b "$DEV" ] || { echo "geen cd-station"; exit 0; }
+
+# Even wachten: de drive moet de schijf nog inlezen
+sleep 6
+
+# Zit er echt een schijf in? (DVD-Video heeft UDF, audio-cd geen bestandssysteem)
+head="$(dd if="$DEV" bs=2048 count=16 2>/dev/null | tr -d '\0')"
+case "$head" in
+    *BEA01*|*NSR02*|*NSR03*|*CD001*)
+        echo "schijf gevonden"
+        ;;
+    *)
+        echo "geen (video)schijf - gestopt"
+        exit 0
+        ;;
+esac
+
+PLAYER="vlc"
+[ -f "$HOME/.config/verderkijken/dvd-player" ] && \
+    PLAYER="$(head -1 "$HOME/.config/verderkijken/dvd-player" | tr -d '[:space:]')"
+
+export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+export WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-0}"
+
+case "$PLAYER" in
+    kodi)
+        echo "start Kodi"
+        # Kodi speelt de dvd zelf af (discs.autoplaydvd staat aan)
+        exec flatpak run --branch=stable --arch=x86_64 --command=kodi tv.kodi.Kodi \
+            --fullscreen >/dev/null 2>&1
+        ;;
+    *)
+        echo "start VLC"
+        exec flatpak run org.videolan.VLC \
+            --fullscreen --no-video-title-show --play-and-exit \
+            "dvd://$DEV" >/dev/null 2>&1
+        ;;
+esac

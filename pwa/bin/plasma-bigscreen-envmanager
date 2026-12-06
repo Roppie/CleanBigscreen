@@ -1,0 +1,13 @@
+#!/bin/sh
+# User-override voor /usr/bin/plasma-bigscreen-envmanager.
+# Reden: envmanager genereert ~/.config/plasma-bigscreen/kwinrc met
+# gamecontrollerEnabled[$i]=false. Dat is de KWin-gamecontrollerplugin, dus
+# gamepads (o.a. in VacuumTube) werken dan niet. Na het genereren zetten we
+# hem weer aan.
+/usr/bin/plasma-bigscreen-envmanager "$@"
+rc=$?
+if [ -f "$HOME/.config/plasma-bigscreen/kwinrc" ]; then
+    sed -i 's/^gamecontrollerEnabled\[.i\]=false/gamecontrollerEnabled[$i]=true/' \
+        "$HOME/.config/plasma-bigscreen/kwinrc"
+fi
+exit $rc

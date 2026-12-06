@@ -1,0 +1,23 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "tvbox contributors"
+            }
+        ],
+        "Category": "Multimedia",
+        "Description": "Toont waar je gebleven bent (Stremio)",
+        "Description[nl]": "Toont waar je gebleven bent (Stremio)",
+        "EnabledByDefault": true,
+        "Icon": "media-playback-start",
+        "Id": "org.tvbox.verderkijken",
+        "License": "MIT",
+        "Name": "Verder kijken",
+        "Name[nl]": "Verder kijken"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0",
+    "X-Plasma-RequiredExtensions": [
+        "Executable"
+    ]
+}

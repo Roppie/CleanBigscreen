@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Filmzie
+Comment=Filmzie — gratis films met advertenties
+Exec=@BIN@/webapp-open https://filmzie.com/
+Icon=webapp-filmzie
+StartupWMClass=webapp-filmzie-com
+Terminal=false
+Categories=AudioVideo;Video;Network;

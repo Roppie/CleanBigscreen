@@ -1,0 +1,72 @@
+#!/bin/bash
+# tvapp-close-others — houd één tv-app tegelijk open.
+#
+# De webapps (VRT MAX, VTM GO, Play, ARTE, ...) draaien allemaal in hetzelfde
+# Chromium-profiel: elk open venster is een eigen renderer-proces dat blijft
+# doorwerken en geheugen vasthoudt, ook als je het niet meer ziet. Daarom
+# sluit dit script de andere tv-vensters vóór er een nieuwe app start.
+#
+# Wat blijft staan:
+#   * het radiovenster (radio-player.html) — radio mag doorspelen;
+#   * gewone browservensters (die hebben geen class-naam);
+#   * vensters waarvan de class het patroon van --keep bevat.
+# Plex HTPC (native) wordt ook gesloten: één speler tegelijk.
+#
+# Gebruik: tvapp-close-others [--keep <substring-van-class>] [--dry-run]
+#
+# SPDX-License-Identifier: MIT
+
+set -u
+. "$HOME/.local/bin/tvapp-lib.sh"
+
+keep=""
+dry=0
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --keep)    keep="${2:-}"; shift 2 ;;
+        --dry-run) dry=1; shift ;;
+        *)         shift ;;
+    esac
+done
+
+is_closable() {
+    local cls="$1"
+    tvapp_is_tvapp_class "$cls" || return 1
+    tvapp_is_radio_class "$cls" && return 1
+    if [ -n "$keep" ]; then
+        case "$cls" in *"$keep"*) return 1 ;; esac
+    fi
+    return 0
+}
+
+wins() { kdotool search --name "" 2>/dev/null; }
+
+count_tvapp() {
+    local id cls n=0
+    for id in $(wins); do
+        cls="$(tvapp_class_of "$id")"
+        is_closable "$cls" && n=$((n + 1))
+    done
+    echo "$n"
+}
+
+for id in $(wins); do
+    cls="$(tvapp_class_of "$id")"
+    is_closable "$cls" || continue
+    if [ "$dry" -eq 1 ]; then
+        echo "zou sluiten: $cls"
+    else
+        kdotool windowclose "$id" >/dev/null 2>&1
+    fi
+done
+
+[ "$dry" -eq 1 ] && exit 0
+
+# Wacht tot de vensters echt verdwenen zijn (max ~3 s). Anders kan een nieuwe
+# Chromium-start aan de stervende instantie blijven hangen.
+i=0
+while [ "$i" -lt 20 ] && [ "$(count_tvapp)" -gt 0 ]; do
+    sleep 0.15
+    i=$((i + 1))
+done
+exit 0

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Nick Jr.
+Comment=Nick Jr. — live kinderzender (YouTube-livestream)
+Exec=@BIN@/webapp-open https://www.youtube.com/@NickJr/live
+Icon=webapp-nick-jr
+StartupWMClass=webapp-youtube-tv
+Terminal=false
+Categories=AudioVideo;Video;Network;

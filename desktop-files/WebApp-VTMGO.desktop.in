@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=VTM GO
+Comment=VTM GO — live en on-demand (DPG Media)
+Exec=@BIN@/webapp-open https://vtmgo.be/
+Icon=webapp-vtm-go
+StartupWMClass=webapp-vtmgo-be
+Terminal=false
+Categories=AudioVideo;Video;Network;

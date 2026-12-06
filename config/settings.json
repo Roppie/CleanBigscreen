@@ -1,0 +1,9 @@
+{
+  "_comment": "Algemene instellingen. install.sh schrijft deze naar ~/.config/environment.d/50-tvbox.conf, zodat de widgets en de achtergronddiensten ze bij de volgende login gebruiken.",
+  "verderkijken_priority": "VRT MAX,VTM GO,Play,WTV",
+  "nieuw_priority": "VRT MAX,VTM GO,Play",
+  "nieuw_priority_max": 6,
+  "verderkijken_limit": 12,
+  "refresh_minutes": 10,
+  "extra_chromium_flags": ""
+}

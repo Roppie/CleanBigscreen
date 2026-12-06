@@ -1,0 +1,62 @@
+# ---------------------------------------------------------------- privé-data
+# Nooit committen: browserprofielen, cookies, logins, caches, tokens.
+
+# Chromium/Chrome
+chromium/
+**/chromium/Default/
+**/chromium/Profile */
+**/webapps/
+**/Default/Cookies*
+**/Default/Login Data*
+**/Default/Web Data*
+**/Default/Local Storage/
+**/Default/Session Storage/
+**/Default/History*
+**/Default/Preferences
+**/Default/Secure Preferences
+*.sqlite
+*.sqlite3
+
+# Sleutels, tokens, service accounts
+*service-account*.json
+*-service-account.json
+*api-key*
+*-key.json
+*.pem
+*.p12
+*.token
+secrets*
+.env
+.env.*
+
+# Netwerk / wifi / machine-identiteit
+NetworkManager/
+wpa_supplicant*
+*.network
+*.nmconnection
+system-connections/
+machine-id
+
+# Runtime-state van de widgets (lokaal gegenereerd)
+*.generated.html
+*.state
+*-seen.json
+nowplaying.js
+.cache/
+state/
+radio-player.generated.html
+
+# Back-ups van bestaande installaties
+*.bak
+*.bak-*
+*.orig
+*.rej
+*~
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+__pycache__/
+*.pyc

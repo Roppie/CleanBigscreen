@@ -1,0 +1,819 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8" />
+<title>Radio</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; height: 100%; overflow: hidden;
+    background: #0b0c0e; color: #fff;
+    font-family: "Noto Sans", "DejaVu Sans", system-ui, sans-serif;
+    user-select: none; cursor: default;
+  }
+
+  /* laag 0: kleurzweem van de zender, laag 1: visualisatie, laag 2/3: UI */
+  #glow { position: fixed; inset: 0; opacity: .45; transition: background .45s ease; }
+  #viz { position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; display: block; z-index: 1; }
+
+  header {
+    position: fixed; top: 0; left: 0; right: 0;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 34px 56px; z-index: 3;
+  }
+  .brand { font-size: 22px; letter-spacing: .32em; font-weight: 600; opacity: .62; }
+  .right { display: flex; align-items: center; gap: 26px; }
+  #vizname {
+    -webkit-appearance: none; border: 0; background: transparent; color: #fff;
+    font-family: inherit; font-size: 15px; letter-spacing: .22em; text-transform: uppercase;
+    opacity: .42; cursor: pointer; padding: 6px 0;
+  }
+  #vizname:hover { opacity: .85; }
+  .clock { font-size: 22px; font-variant-numeric: tabular-nums; opacity: .62; }
+
+  main {
+    position: absolute; inset: 0 0 236px 0;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 22px; z-index: 2; text-align: center; padding: 0 40px;
+    pointer-events: none;
+  }
+  main::before {
+    content: ""; position: absolute; inset: -40px;
+    background: radial-gradient(ellipse 52% 52% at 50% 52%,
+                rgba(0,0,0,.80) 0%, rgba(0,0,0,.55) 45%, rgba(0,0,0,0) 80%);
+    z-index: -1;
+  }
+  /* zenderlogo in een cirkel in het midden */
+  .disc {
+    width: 230px; height: 230px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    transition: transform .18s ease;
+    pointer-events: none;
+  }
+  .disc img {
+    width: 100%; height: 100%; display: block; border-radius: 50%;
+    box-shadow: 0 26px 70px rgba(0,0,0,.55);
+    filter: drop-shadow(0 0 26px rgba(0,0,0,.45));
+  }
+  .disc.playing { animation: pulse 3.2s ease-in-out infinite; }
+  @keyframes pulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.03); } }
+
+  /* optie "logo geblurd": groot, wazig logo als achtergrond */
+  #blurlayer {
+    position: fixed; inset: 0; z-index: 0; display: none;
+    align-items: center; justify-content: center; overflow: hidden;
+  }
+  #blurlayer.on { display: flex; }
+  #blurimg {
+    width: 135vh; height: 135vh; object-fit: contain;
+    filter: blur(64px) saturate(1.25) brightness(.95);
+    opacity: .72;
+    animation: drift 46s ease-in-out infinite alternate;
+  }
+  @keyframes drift {
+    0%   { transform: scale(1.06) translate3d(-1.5%, 1%, 0); }
+    100% { transform: scale(1.16) translate3d(1.5%, -1.5%, 0); }
+  }
+  h1 {
+    margin: 0; font-size: 58px; font-weight: 600; letter-spacing: -.01em; line-height: 1.05;
+    text-shadow: 0 2px 26px rgba(0,0,0,.85), 0 0 60px rgba(0,0,0,.6);
+  }
+  #sub { font-size: 23px; opacity: .72; text-shadow: 0 2px 18px rgba(0,0,0,.9); }
+  #nowplaying {
+    font-size: 20px; font-weight: 500; letter-spacing: .01em;
+    background: rgba(0,0,0,.42); border-radius: 999px; padding: 7px 20px;
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.10);
+  }
+    #nowplaying {
+    min-height: 1.3em; max-width: 70vw; white-space: nowrap; overflow: hidden;
+    text-overflow: ellipsis; opacity: .92;
+    text-shadow: 0 2px 22px rgba(0,0,0,.95), 0 0 40px rgba(0,0,0,.7);
+    color: #fff;
+  }
+  .badge {
+    display: inline-flex; align-items: center; gap: 10px;
+    padding: 7px 18px; border-radius: 999px;
+    background: rgba(0,0,0,.35); font-size: 17px; letter-spacing: .14em;
+    text-transform: uppercase; font-weight: 600; opacity: .92;
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.12);
+  }
+  .dot { width: 11px; height: 11px; border-radius: 50%; background: #ff4d4d; }
+  .badge.paused .dot { background: #8b8b8b; animation: none; }
+  .badge.live .dot { animation: blink 1.9s ease-in-out infinite; }
+  @keyframes blink { 0%,100% { opacity: 1; } 50% { opacity: .25; } }
+
+  footer {
+    position: fixed; left: 0; right: 0; bottom: 0; height: 236px;
+    display: flex; flex-direction: column; justify-content: flex-end;
+    gap: 12px; padding: 0 56px 26px; z-index: 3;
+    background: linear-gradient(180deg, rgba(0,0,0,0) 0%, rgba(0,0,0,.55) 55%, rgba(0,0,0,.85) 100%);
+  }
+  .controls { display: flex; align-items: center; gap: 22px; }
+  .btn {
+    -webkit-appearance: none; border: 0; color: #fff; cursor: pointer;
+    background: rgba(255,255,255,.13); border-radius: 50%;
+    width: 64px; height: 64px; font-size: 20px; line-height: 1;
+    display: inline-flex; align-items: center; justify-content: center;
+    transition: background .15s ease, transform .12s ease;
+  }
+  .btn:hover, .btn:focus-visible { background: rgba(255,255,255,.26); outline: none; }
+  .btn:active { transform: scale(.94); }
+  .btn.play {
+    width: 88px; height: 88px; font-size: 30px;
+    background: var(--accent); box-shadow: 0 12px 34px rgba(0,0,0,.45);
+  }
+  .btn.play:hover, .btn.play:focus-visible { filter: brightness(1.18); background: var(--accent); }
+
+  .vol { display: flex; align-items: center; gap: 14px; margin-left: 12px; }
+  .bar { width: 210px; height: 8px; border-radius: 99px; background: rgba(255,255,255,.18); overflow: hidden; cursor: pointer; }
+  .fill { height: 100%; width: 80%; background: #fff; border-radius: 99px; transition: width .12s linear; }
+  #volpct { font-size: 16px; opacity: .6; width: 48px; font-variant-numeric: tabular-nums; }
+  .vicon { display: inline-flex; width: 26px; justify-content: center; }
+  #npinline {
+    margin-left: 20px; min-width: 0; max-width: 38vw;
+    font-size: 16px; letter-spacing: .01em; color: #fff; opacity: .82;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    text-shadow: 0 2px 18px rgba(0,0,0,.9);
+  }
+  #npinline .np-artist { font-weight: 600; opacity: 1; }
+  #npinline .np-title { font-weight: 400; opacity: .85; }
+  #npinline:empty { display: none; }
+  .counter { margin-left: auto; font-size: 16px; opacity: .5; font-variant-numeric: tabular-nums; }
+
+  .pills { display: flex; flex-wrap: wrap; gap: 8px; }
+  .pill {
+    -webkit-appearance: none; border: 1px solid rgba(255,255,255,.16); cursor: pointer;
+    background: rgba(255,255,255,.07); color: #fff; border-radius: 999px;
+    padding: 6px 15px; font-size: 15px; font-family: inherit;
+    transition: background .15s ease, border-color .15s ease;
+  }
+  .pill:hover { background: rgba(255,255,255,.16); }
+  .pill.current { background: var(--accent); border-color: transparent; font-weight: 600; }
+  .pill { display: inline-flex; align-items: center; gap: 8px; }
+  .pillogo { width: 19px; height: 19px; border-radius: 50%; display: block; }
+  .hint { font-size: 14px; opacity: .38; letter-spacing: .04em; }
+</style>
+</head>
+<body>
+<div id="glow"></div>
+<div id="blurlayer"><img id="blurimg" alt="" src=""/></div>
+<canvas id="viz"></canvas>
+
+<header>
+  <div class="brand">RADIO</div>
+  <div class="right">
+    <button id="vizname" title="Volgende visualisatie (v)">Alchemy</button>
+    <div class="clock" id="clock">--:--</div>
+  </div>
+</header>
+
+<main>
+  <div class="disc" id="disc"><img id="logo" alt="" src="radio-logos/radio1.svg"/></div>
+  <h1 id="name">Radio</h1>
+  <div class="badge live" id="badge"><span class="dot"></span><span id="badgetext">LIVE</span></div>
+</main>
+
+<footer>
+  <div class="controls">
+    <button class="btn" id="prev" title="Vorige zender">&#9664;&#9664;</button>
+    <button class="btn" id="next" title="Volgende zender">&#9654;&#9654;</button>
+    <div class="vol">
+      <span id="volicon" class="vicon">
+        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 9.5h3.2L12 5.5v13L7.2 14.5H4z" fill="#fff" stroke="none"/>
+          <path id="wave1" d="M15.4 9a4.2 4.2 0 0 1 0 6"/>
+          <path id="wave2" d="M18 6.6a8 8 0 0 1 0 10.8"/>
+          <path id="mute" d="M15.5 9.5l5 5m0-5l-5 5" style="display:none"/>
+        </svg>
+      </span>
+      <div class="bar" id="vbar"><div class="fill" id="vfill"></div></div>
+      <span id="volpct">80%</span>
+    </div>
+    <div id="npinline" title=""></div>
+    <div class="counter" id="counter"></div>
+  </div>
+  <div class="pills" id="pills"></div>
+  <div class="hint">&#8592; &#8594; zender &nbsp;&middot;&nbsp; &#8593; &#8595; volume &nbsp;&middot;&nbsp; v visualisatie (1-6) &nbsp;&middot;&nbsp; esc sluiten</div>
+</footer>
+
+<script>
+/* ---------------------------------------------------------------- zenders */
+const STATIONS_FALLBACK = [
+  { id: "radio1",          name: "Radio 1",           sub: "VRT \u00b7 nieuws & sport",        color: "#c8102e", url: "https://icecast.vrtcdn.be/radio1-high.mp3" },
+  { id: "radio2",          name: "Radio 2",           sub: "VRT \u00b7 Vlaams-Brabant",        color: "#8e1a5c", url: "https://icecast.vrtcdn.be/ra2vlb-high.mp3" },
+  { id: "klara",           name: "Klara",             sub: "VRT \u00b7 klassiek",              color: "#5b3f9e", url: "https://icecast.vrtcdn.be/klara-high.mp3" },
+  { id: "stubru",          name: "Studio Brussel",    sub: "VRT \u00b7 alternatief",           color: "#111214", url: "https://icecast.vrtcdn.be/stubru-high.mp3" },
+  { id: "mnm",             name: "MNM",               sub: "VRT \u00b7 hits",                  color: "#d6007b", url: "https://icecast.vrtcdn.be/mnm-high.mp3" },
+  { id: "ketnet",          name: "Ketnet Hits",       sub: "VRT \u00b7 voor kids",             color: "#e8a400", url: "https://icecast.vrtcdn.be/ketnetradio-high.mp3" },
+  { id: "radio1classics",  name: "Radio 1 Classics",  sub: "VRT \u00b7 klassiekers",           color: "#8c1c2b", url: "https://icecast.vrtcdn.be/radio1_classics-high.mp3" },
+  { id: "klaracontinuo",   name: "Klara Continuo",    sub: "VRT \u00b7 non-stop klassiek",     color: "#3f2f78", url: "https://icecast.vrtcdn.be/klaracontinuo-high.mp3" },
+  { id: "tijdloze",        name: "De Tijdloze",       sub: "VRT \u00b7 StuBru tijdloos",       color: "#2b2f36", url: "https://icecast.vrtcdn.be/stubru_tijdloze-high.mp3" },
+  { id: "qmusic",          name: "Qmusic",            sub: "DPG \u00b7 hits",                  color: "#d3141c", url: "https://streams.radio.dpgmedia.cloud/redirect/qmusic_be/mp3" },
+  { id: "joe",             name: "JOE",               sub: "DPG \u00b7 feel good",             color: "#0090c8", url: "https://streams.radio.dpgmedia.cloud/redirect/joe_fm/mp3" },
+  { id: "nostalgie",       name: "Nostalgie",         sub: "DPG \u00b7 classics",              color: "#6b2d8e", url: "https://playerservices.streamtheworld.com/api/livestream-redirect/NOSTALGIEWHATAFEELING.mp3" },
+  { id: "willy",           name: "Willy",             sub: "DPG \u00b7 rock",                  color: "#101010", url: "https://streams.radio.dpgmedia.cloud/redirect/willy_be/mp3" },
+  { id: "topradio",        name: "TOPradio",          sub: "dance & hits",                     color: "#e07b00", url: "https://str.topradio.be/topradio.mp3" },
+  { id: "clubfm",          name: "Club FM",           sub: "West-Vlaanderen",                  color: "#b3202a", url: "https://www.clubfmserver.be/radioclubfm.mp3" },
+  { id: "vbro",            name: "VBRO",              sub: "West-Vlaanderen",                  color: "#1f5fa9", url: "https://streams.radiohuis.com/vbro" }
+];
+// install.sh vervangt de volgende regel door de inhoud van config/radio.json,
+// zodat de zenderlijst op één plek staat. Zonder installatie werkt deze
+// fallback gewoon.
+const STATIONS = /*TVBOX_STATIONS*/ STATIONS_FALLBACK;
+
+/* ------------------------------------------------------------------- state */
+const $ = (id) => document.getElementById(id);
+const audio = new Audio();
+audio.preload = "none";
+
+const hash = decodeURIComponent(location.hash.slice(1));
+const plainMode = hash.indexOf("plain") >= 0;   // geen Web Audio-graph (noodval)
+
+let idx = STATIONS.findIndex((s) => s.id === hash.split("&")[0]);
+if (idx < 0) idx = 0;
+
+let vol = 0.8;
+let muted = false;
+
+/* --------------------------------------------------------------- hulpfuncties */
+function alpha(hex, a) {
+  const n = parseInt(hex.slice(1), 16);
+  return "rgba(" + ((n >> 16) & 255) + "," + ((n >> 8) & 255) + "," + (n & 255) + "," + a + ")";
+}
+
+function hueOf(hex, name) {
+  const n = parseInt(hex.slice(1), 16);
+  let r = ((n >> 16) & 255) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn, l = (mx + mn) / 2;
+  let s = 0, h = 0;
+  if (d > 0.0001) {
+    s = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn);
+    if (mx === r) h = ((g - b) / d + (g < b ? 6 : 0));
+    else if (mx === g) h = (b - r) / d + 2;
+    else h = (r - g) / d + 4;
+    h *= 60;
+  }
+  // bijna zwarte zenders (StuBru, Willy) hebben geen bruikbare tint: afleiden uit de naam
+  if (s < 0.12 || l < 0.12) {
+    let hashv = 0;
+    for (let i = 0; i < name.length; i++) hashv = (hashv * 31 + name.charCodeAt(i)) % 360;
+    h = hashv;
+    s = 0.55;
+  }
+  return { h: h, s: Math.min(1, Math.max(0.35, s)), l: l };
+}
+
+function initials(name) {
+  const words = name.replace(/[^A-Za-z0-9 ]/g, " ").trim().split(/\s+/);
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+  return (words[0][0] + words[1][0]).toUpperCase();
+}
+
+function setStatus(text, cls) {
+  $("badgetext").textContent = text;
+  $("badge").className = "badge " + cls;
+}
+
+/* --------------------------------------------------------------- Web Audio */
+let actx = null, analyser = null, srcNode = null, graphCreated = false, graphOK = false;
+let freq = null, wave = null;
+
+const corsCache = new Map();
+
+async function probeCors(url) {
+  if (corsCache.has(url)) return corsCache.get(url);
+  let ok = false;
+  try {
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), 4000);
+    let r = await fetch(url, { method: "HEAD", mode: "cors", signal: ctl.signal, cache: "no-store" });
+    if (!r.ok && r.status !== 206) {
+      const ctl2 = new AbortController();
+      const t2 = setTimeout(() => ctl2.abort(), 4000);
+      r = await fetch(url, { mode: "cors", signal: ctl2.signal, cache: "no-store" });
+      ctl2.abort();
+      clearTimeout(t2);
+    }
+    clearTimeout(t);
+    ctl.abort();
+    ok = r.ok || r.status === 206;
+  } catch (e) {
+    ok = false;
+  }
+  corsCache.set(url, ok);
+  return ok;
+}
+
+function ensureGraph() {
+  if (graphCreated) return graphOK;
+  if (plainMode) return false;
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    actx = new AC();
+    srcNode = actx.createMediaElementSource(audio);
+    analyser = actx.createAnalyser();
+    analyser.fftSize = 2048;
+    analyser.smoothingTimeConstant = 0.82;
+    srcNode.connect(analyser);
+    analyser.connect(actx.destination);
+    freq = new Uint8Array(analyser.frequencyBinCount);
+    wave = new Uint8Array(analyser.fftSize);
+    graphCreated = true;
+    graphOK = true;
+    if (actx.state === "suspended") actx.resume();
+  } catch (e) {
+    graphCreated = true;
+    graphOK = false;
+  }
+  return graphOK;
+}
+
+/* -------------------------------------------------------- visualisaties */
+const canvas = $("viz");
+const ctx = canvas.getContext("2d", { alpha: false });
+let W = 0, H = 0;
+
+const VIZ_SCALE = 0.62;   // interne resolutie; scheelt veel CPU en oogt zachter
+
+function resize() {
+  W = canvas.clientWidth || window.innerWidth;
+  H = canvas.clientHeight || window.innerHeight;
+  canvas.width = Math.round(W * VIZ_SCALE);
+  canvas.height = Math.round(H * VIZ_SCALE);
+  ctx.setTransform(VIZ_SCALE, 0, 0, VIZ_SCALE, 0, 0);
+  ctx.fillStyle = "#0b0c0e";
+  ctx.fillRect(0, 0, W, H);
+}
+window.addEventListener("resize", resize);
+
+const MODES = ["Alchemy", "Battery", "Bars and Waves", "Plenoptic", "Geblurde achtergrond", "Uit"];
+const CANVAS_MODES = 4;   // modes 0-3 tekenen op de canvas; 4 en 5 niet
+let mode = 0;
+let accent = { h: 350, s: 0.8, l: 0.45 };
+let accentHex = "#c8102e";
+let t = 0;
+
+/* synthetische data als er geen echte analyse is */
+const synth = new Float32Array(1024);
+const synthWave = new Float32Array(2048);
+let sPhase = 0;
+
+function makeSynth(dt) {
+  sPhase += dt;
+  const bass = 0.55 + 0.45 * Math.sin(sPhase * 1.7) * Math.sin(sPhase * 0.41);
+  for (let i = 0; i < synth.length; i++) {
+    const f = i / synth.length;
+    const v = Math.max(0, (1 - f) * 0.9) *
+      (0.55 + 0.45 * Math.sin(sPhase * 2.3 + i * 0.09)) *
+      (0.6 + 0.4 * Math.sin(sPhase * 0.7 + i * 0.011));
+    synth[i] = Math.min(1, v * (0.55 + bass * 0.6));
+  }
+  for (let i = 0; i < synthWave.length; i++) {
+    const f = i / synthWave.length;
+    synthWave[i] = Math.sin(f * 6.283 * 3 + sPhase * 3) * 0.35 * (0.4 + bass) +
+                   Math.sin(f * 6.283 * 7 - sPhase * 1.7) * 0.15;
+  }
+}
+
+function bands() {
+  const f = (i) => (graphOK ? freq[i] / 255 : synth[i]);
+  let bass = 0, mid = 0, treble = 0;
+  for (let i = 1; i <= 8; i++) bass += f(i);
+  for (let i = 9; i <= 60; i++) mid += f(i);
+  for (let i = 61; i <= 200; i++) treble += f(i);
+  return { bass: bass / 8, mid: mid / 52, treble: treble / 140, f: f };
+}
+
+function sampleWave(i) {
+  if (graphOK) return (wave[i] - 128) / 128;
+  return synthWave[i % synthWave.length];
+}
+
+function discCenter() {
+  const r = $("disc").getBoundingClientRect();
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+}
+
+function fade(a) {
+  ctx.globalCompositeOperation = "source-over";
+  ctx.fillStyle = "rgba(11,12,14," + a + ")";
+  ctx.fillRect(0, 0, W, H);
+}
+
+/* 1. Alchemy - wentelende inktblobs, spiegelbeeldig zoals in WMP */
+function drawAlchemy(b) {
+  fade(0.14);
+  const c = discCenter(), cx = c.x, cy = c.y;
+  const unit = Math.min(W, H);
+  ctx.globalCompositeOperation = "lighter";
+
+  for (let i = 0; i < 6; i++) {
+    const raw = b.f(6 + i * 16);
+    const f = Math.max(raw, 0.16 + 0.10 * Math.sin(t * 0.7 + i * 1.3));
+    const ang = t * (0.22 + i * 0.055) + i * 1.7;
+    const rad = unit * (0.055 + 0.115 * f);
+    const x = cx + Math.cos(ang) * unit * 0.34 * (0.30 + f);
+    const y = cy + Math.sin(ang * 1.27) * unit * 0.26 * (0.30 + f);
+    const hue = (accent.h + (i - 2.5) * 17 + 360) % 360;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, rad);
+    g.addColorStop(0, "hsla(" + hue + ",95%,60%," + (0.15 + 0.34 * f) + ")");
+    g.addColorStop(0.5, "hsla(" + hue + ",92%,52%," + (0.05 + 0.12 * f) + ")");
+    g.addColorStop(1, "hsla(" + hue + ",92%,45%,0)");
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(x, y, rad, 0, 6.2832); ctx.fill();
+    // spiegelbeeld
+    ctx.beginPath(); ctx.arc(W - x, y, rad * 0.82, 0, 6.2832); ctx.fill();
+  }
+
+  // centrale ademende ring precies om de disc
+  const dr = $("disc").getBoundingClientRect().width / 2;
+  const ringR = dr * (1.06 + 0.30 * b.bass);
+  ctx.strokeStyle = "hsla(" + accent.h + ",95%,70%," + (0.11 + 0.28 * b.bass) + ")";
+  ctx.lineWidth = 2 + 5 * b.bass;
+  ctx.beginPath(); ctx.arc(cx, cy, ringR, 0, 6.2832); ctx.stroke();
+}
+
+/* 2. Battery - segmenten die als accucellen omhoog lopen */
+function drawBattery(b) {
+  fade(0.30);
+  const cols = 32, gap = 7;
+  const colW = Math.min(40, (W * 0.76) / cols);
+  const x0 = (W - colW * cols) / 2;
+  const cellH = 8, cellGap = 4;
+  const baseY = H - 252;
+  const maxCells = Math.floor((H * 0.17) / (cellH + cellGap));
+
+  for (let i = 0; i < cols; i++) {
+    const f = b.f(2 + Math.floor(i * 9));
+    const cells = Math.round(f * maxCells);
+    for (let c = 0; c < cells; c++) {
+      const y = baseY - c * (cellH + cellGap);
+      const frac = c / maxCells;
+      const hue = frac < 0.55 ? 130 : (frac < 0.82 ? 48 : 2);
+      const light = 46 + 14 * (1 - frac);
+      ctx.fillStyle = "hsla(" + hue + ",90%," + light + "%,0.85)";
+      ctx.fillRect(x0 + i * colW, y, colW - gap, cellH);
+    }
+  }
+
+  // horizontale "lading"lijn op de bas
+  ctx.globalCompositeOperation = "lighter";
+  ctx.fillStyle = "hsla(" + accent.h + ",90%,60%,0.12)";
+  ctx.fillRect(0, baseY - maxCells * (cellH + cellGap) * b.bass, W, 2);
+  ctx.globalCompositeOperation = "source-over";
+}
+
+/* 3. Bars and Waves - spectrum + golfvorm, zoals de klassieke preset */
+function drawBarsWaves(b) {
+  fade(0.26);
+  const bars = 56;
+  const bw = W / (bars * 1.9);
+  const cx = W / 2, midY = H * 0.44;
+  ctx.globalCompositeOperation = "lighter";
+
+  for (let i = 0; i < bars; i++) {
+    const bin = Math.floor(1 + Math.pow(i / bars, 1.7) * 220);
+    const v = b.f(bin);
+    const h = v * H * 0.18;
+    const hue = (accent.h + (i / bars) * 46 - 23 + 360) % 360;
+    const grad = ctx.createLinearGradient(0, midY - h, 0, midY + h);
+    grad.addColorStop(0, "hsla(" + hue + ",95%,64%,0.50)");
+    grad.addColorStop(0.5, "hsla(" + hue + ",95%,50%,0.72)");
+    grad.addColorStop(1, "hsla(" + hue + ",95%,64%,0.50)");
+    ctx.fillStyle = grad;
+    const x = cx + (i - bars / 2) * bw * 1.9;
+    ctx.fillRect(x, midY - h, bw, h * 2);
+  }
+
+  // golfvorm
+  ctx.globalCompositeOperation = "source-over";
+  ctx.beginPath();
+  const step = Math.max(1, Math.floor(wave ? wave.length / W : 2));
+  for (let x = 0; x < W; x += 3) {
+    const s = sampleWave(Math.floor(x * (graphOK ? wave.length / W : 4)));
+    const y = midY + s * H * 0.30;
+    if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  ctx.strokeStyle = "rgba(255,255,255," + (0.16 + 0.22 * b.bass) + ")";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+}
+
+/* 4. Plenoptic - uitdijende rimpels en stralen */
+function drawPlenoptic(b) {
+  fade(0.17);
+  const c = discCenter(), cx = c.x, cy = c.y;
+  const unit = Math.min(W, H);
+  ctx.globalCompositeOperation = "lighter";
+
+  const rings = 7;
+  for (let i = 0; i < rings; i++) {
+    const ph = (t * 0.42 + i / rings) % 1;
+    const r = ph * unit * 0.72;
+    const a = (1 - ph) * (0.10 + 0.35 * b.bass);
+    ctx.strokeStyle = "hsla(" + ((accent.h + i * 14) % 360) + ",92%,64%," + (a * 1.35) + ")";
+    ctx.lineWidth = 1 + 5 * b.bass * (1 - ph);
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, 6.2832); ctx.stroke();
+  }
+
+  const rays = 96;
+  for (let i = 0; i < rays; i++) {
+    const ang = (i / rays) * 6.2832 + t * 0.05;
+    const raw = b.f(3 + Math.floor(Math.pow(i / rays, 1.4) * 160));
+    const v = Math.max(raw, 0.10 + 0.07 * Math.sin(t * 0.9 + i * 0.4));
+    const r0 = unit * (0.11 + 0.04 * b.bass);
+    const r1 = r0 + v * unit * 0.30;
+    const hue = (accent.h + (i % 12) * 9) % 360;
+    ctx.strokeStyle = "hsla(" + hue + ",92%,66%," + (0.05 + 0.34 * v) + ")";
+    ctx.lineWidth = 1.2 + 1.8 * v;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(ang) * r0, cy + Math.sin(ang) * r0);
+    ctx.lineTo(cx + Math.cos(ang) * r1, cy + Math.sin(ang) * r1);
+    ctx.stroke();
+  }
+}
+
+const DRAW = [drawAlchemy, drawBattery, drawBarsWaves, drawPlenoptic];
+
+/* ---------------------------------------------------------------- renderlus */
+let last = performance.now();
+let lastDraw = 0;
+const FRAME_MS = 1000 / 30;   // 30 fps is ruim genoeg voor deze effecten
+
+function loop(now) {
+  requestAnimationFrame(loop);
+  if (document.hidden) return;
+  if (now - lastDraw < FRAME_MS) return;
+  const dt = Math.min(0.06, (now - last) / 1000);
+  last = now;
+  lastDraw = now;
+  t += dt;
+
+  if (graphOK && analyser) {
+    analyser.getByteFrequencyData(freq);
+    analyser.getByteTimeDomainData(wave);
+  } else {
+    makeSynth(dt);
+  }
+
+  if (mode >= CANVAS_MODES) return;   // "logo geblurd" en "uit" tekenen niets
+
+  const b = bands();
+  ctx.save();
+  DRAW[mode](b);
+  ctx.restore();
+}
+
+/* -------------------------------------------------------------- UI-acties */
+function render() {
+  const s = STATIONS[idx];
+  accentHex = s.color;
+  accent = hueOf(s.color, s.name);
+  document.documentElement.style.setProperty("--accent", s.color);
+  // kleurzweem in de blur-achtergrond; nodig voor bijna-zwarte zenders
+  const hue = Math.round(accent.h), sat = Math.round(accent.s * 100);
+  $("blurlayer").style.background =
+    "radial-gradient(circle at 50% 44%, hsla(" + hue + "," + sat + "%,50%,0.55) 0%,"
+    + " hsla(" + hue + "," + sat + "%,40%,0.25) 45%, rgba(11,12,14,0) 72%)";
+  $("glow").style.background =
+    "radial-gradient(circle at 50% 42%, " + alpha(s.color, 0.5) + " 0%, rgba(0,0,0,0) 62%)," +
+    "linear-gradient(180deg, #0d0e11 0%, #14161a 100%)";
+  $("logo").src = "radio-logos/" + s.id + ".svg";
+  $("blurimg").src = "radio-logos/" + s.id + ".svg";
+  $("name").textContent = s.name;
+  $("counter").textContent = (idx + 1) + " / " + STATIONS.length;
+  document.title = s.name + " \u00b7 Radio";
+
+  const pills = $("pills");
+  pills.innerHTML = "";
+  STATIONS.forEach((st, i) => {
+    const btn = document.createElement("button");
+    btn.className = "pill" + (i === idx ? " current" : "");
+    const img = document.createElement("img");
+    img.className = "pillogo";
+    img.src = "radio-logos/" + st.id + ".svg";
+    img.alt = "";
+    btn.appendChild(img);
+    btn.appendChild(document.createTextNode(st.name));
+    btn.onclick = () => select(i);
+    pills.appendChild(btn);
+  });
+}
+
+function updateVolume() {
+  audio.volume = muted ? 0 : vol;
+  $("vfill").style.width = Math.round((muted ? 0 : vol) * 100) + "%";
+  $("volpct").textContent = Math.round((muted ? 0 : vol) * 100) + "%";
+  const silent = muted || vol === 0;
+  $("wave1").style.display = silent || vol < 0.45 ? "none" : "";
+  $("wave2").style.display = silent || vol < 0.75 ? "none" : "";
+  $("mute").style.display = silent ? "" : "none";
+}
+
+async function select(i, autoplay) {
+  if (autoplay === undefined) autoplay = true;
+  idx = (i + STATIONS.length) % STATIONS.length;
+  const s = STATIONS[idx];
+  history.replaceState(null, "", "#" + s.id + (plainMode ? "&plain" : ""));
+  render();
+
+  switching = true;
+  audio.pause();
+  $("disc").classList.remove("playing");
+
+  // CORS bepaalt of we de audio mogen analyseren (en dus echte visualisaties)
+  const corsOK = await probeCors(s.url);
+  if (corsOK) {
+    if (!graphCreated) audio.crossOrigin = "anonymous";
+    ensureGraph();
+    audio.src = s.url;
+    audio.load();
+  } else if (graphOK) {
+    // Een graph die al bestaat kunnen we niet meer ongedaan maken: herladen
+    // zonder analyse, anders zou de stream stil blijven.
+    location.replace(location.pathname + "#" + s.id + "&plain");
+    return;
+  } else {
+    audio.removeAttribute("crossorigin");
+    audio.src = s.url;
+    audio.load();
+  }
+
+  if (autoplay) play();
+  switching = false;
+}
+
+function play() {
+  if (actx && actx.state === "suspended") actx.resume();
+  const p = audio.play();
+  if (p && p.catch) p.catch(() => setStatus("Verbinden\u2026", ""));
+}
+
+// Pauzeren kan niet meer: als de stream (of een media-toets) toch op pauze
+// springt, hervatten we meteen. Zo blijft de radio altijd spelen.
+let switching = false;
+
+function keepPlaying() {
+  if (switching || !audio.src) return;
+  setTimeout(() => {
+    if (audio.paused && !switching) play();
+  }, 400);
+}
+
+if (navigator.mediaSession) {
+  try {
+    navigator.mediaSession.setActionHandler("pause", () => {});
+    navigator.mediaSession.setActionHandler("stop", () => {});
+    navigator.mediaSession.setActionHandler("play", () => play());
+  } catch (e) {}
+}
+
+function closePlayer() {
+  audio.pause();
+  window.close();
+  setTimeout(() => { location.href = "about:blank"; }, 250);
+}
+
+/* --------------------------------------------------------------- events */
+audio.addEventListener("playing", () => {
+  $("disc").classList.add("playing");
+  setStatus("LIVE", "live");
+});
+audio.addEventListener("pause", () => {
+  keepPlaying();
+});
+audio.addEventListener("waiting", () => setStatus("Verbinden\u2026", ""));
+audio.addEventListener("stalled", () => setStatus("Verbinden\u2026", ""));
+audio.addEventListener("error", () => setStatus("Stream niet bereikbaar", "paused"));
+
+$("prev").onclick = () => select(idx - 1);
+$("next").onclick = () => select(idx + 1);
+$("vizname").onclick = nextMode;
+$("vbar").onclick = (e) => {
+  const r = e.currentTarget.getBoundingClientRect();
+  vol = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+  muted = false;
+  updateVolume();
+};
+
+function applyMode(persist) {
+  $("vizname").textContent = MODES[mode];
+  const canvasOn = mode < CANVAS_MODES;
+  canvas.style.opacity = canvasOn ? "1" : "0";
+  $("blurlayer").classList.toggle("on", mode === 4);
+  ctx.fillStyle = "#0b0c0e";
+  ctx.fillRect(0, 0, W, H);
+  if (persist !== false) saveMode();
+}
+
+function nextMode() {
+  mode = (mode + 1) % MODES.length;
+  applyMode(true);
+}
+
+function saveMode() {
+  try { localStorage.setItem("radio.viz", String(mode)); } catch (e) {}
+}
+
+function loadMode() {
+  try {
+    const v = parseInt(localStorage.getItem("radio.viz") || "0", 10);
+    if (v >= 0 && v < MODES.length) mode = v;
+  } catch (e) {}
+}
+
+document.addEventListener("keydown", (e) => {
+  // Belgisch azerty: de cijfertoetsen geven &, é, ", ' als key. Daarom op code.
+  const digit = /^Digit([1-6])$/.exec(e.code || "");
+  if (digit) {
+    e.preventDefault();
+    mode = parseInt(digit[1], 10) - 1;
+    applyMode(true);
+    return;
+  }
+  switch (e.key) {
+    case " ":
+    case "Spacebar":
+      // Pauzeren kan niet meer: spatie doet bewust niets.
+      e.preventDefault(); break;
+    case "ArrowLeft":
+      e.preventDefault(); select(idx - 1); break;
+    case "ArrowRight":
+      e.preventDefault(); select(idx + 1); break;
+    case "ArrowUp":
+      e.preventDefault(); vol = Math.min(1, vol + 0.05); muted = false; updateVolume(); break;
+    case "ArrowDown":
+      e.preventDefault(); vol = Math.max(0, vol - 0.05); muted = false; updateVolume(); break;
+    case "v":
+    case "V":
+      e.preventDefault(); nextMode(); break;
+    case "m":
+    case "M":
+      e.preventDefault(); muted = !muted; updateVolume(); break;
+    case "Escape":
+    case "Backspace":
+    case "XF86Back":
+    case "BrowserBack":
+      e.preventDefault(); closePlayer(); break;
+  }
+});
+
+/* nowplaying.js wordt door ~/.local/bin/nowplaying.py geschreven (ICY-titel) */
+/* Streams sturen bijna altijd "Artiest - Titel"; dat splitsen we zodat het
+   er wat rustiger uitziet. Dezelfde tekst staat onder de zender (pill) en
+   rechts van de volumeschuif. */
+function fillNowPlaying(box, raw) {
+  if (!box || box.dataset.raw === raw) return;
+  box.dataset.raw = raw;
+  box.title = raw;
+  box.textContent = "";
+  if (!raw) return;
+  const parts = raw.split(" - ");
+  const artist = parts.length > 1 ? parts.shift() : "";
+  const title = parts.join(" - ");
+  if (artist) {
+    const a = document.createElement("span");
+    a.className = "np-artist";
+    a.textContent = artist;
+    box.appendChild(a);
+    box.appendChild(document.createTextNode(" \u2014 "));
+  }
+  const t = document.createElement("span");
+  t.className = "np-title";
+  t.textContent = title;
+  box.appendChild(t);
+}
+
+function pollNowPlaying() {
+  const tag = document.createElement("script");
+  tag.src = "nowplaying.js?t=" + Date.now();
+  tag.onload = () => {
+    tag.remove();
+    const d = window.__RADIO_NP;
+    const cur = STATIONS[idx].id;
+    const raw = d && d.id === cur ? (d.text || "") : "";
+    fillNowPlaying($("npinline"), raw);
+  };
+  tag.onerror = () => tag.remove();
+  document.body.appendChild(tag);
+}
+
+function tickClock() {
+  const d = new Date();
+  $("clock").textContent = String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+}
+setInterval(tickClock, 10000);
+setInterval(pollNowPlaying, 5000);
+pollNowPlaying();
+
+/* ------------------------------------------------------------------ start */
+resize();
+tickClock();
+updateVolume();
+loadMode();
+applyMode(false);
+requestAnimationFrame(loop);
+select(idx, true);
+</script>
+</body>
+</html>

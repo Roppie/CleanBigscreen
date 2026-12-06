@@ -1,0 +1,21 @@
+{
+  "_comment": "Tegels op het Bigscreen-startscherm. 'desktop' is de bestandsnaam van de .desktop-launcher in desktop-files/ (zonder .in). Rijen zonder 'desktop' (bv. native apps) verwijzen naar een launcher die je systeem zelf installeert.",
+  "local": [
+    { "name": "VRT MAX",     "icon": "webapp-vrt-max",   "desktop": "WebApp-VRTMAX.desktop" },
+    { "name": "VTM GO",      "icon": "webapp-vtm-go",    "desktop": "WebApp-VTMGO.desktop" },
+    { "name": "Play",        "icon": "webapp-play-go",   "desktop": "WebApp-PlayGO.desktop" },
+    { "name": "WTV",         "icon": "webapp-wtv",       "desktop": "WebApp-WTV.desktop" },
+    { "name": "RTBF Auvio",  "icon": "webapp-rtbf-auvio","desktop": "WebApp-RTBFAuvio.desktop" }
+  ],
+  "streaming": [
+    { "name": "Plex",            "icon": "webapp-plex",             "desktop": "WebApp-Plex.desktop" },
+    { "name": "ARTE",            "icon": "webapp-arte",             "desktop": "WebApp-ARTE.desktop" },
+    { "name": "wedotv",          "icon": "webapp-wedotv",           "desktop": "WebApp-wedotv.desktop" },
+    { "name": "NASA+",           "icon": "webapp-nasa-plus",        "desktop": "WebApp-NASAPlus.desktop" },
+    { "name": "Internet Archive","icon": "webapp-internet-archive", "desktop": "WebApp-InternetArchive.desktop" },
+    { "name": "Filmzie",         "icon": "webapp-filmzie",          "desktop": "WebApp-Filmzie.desktop" },
+    { "name": "Rakuten Viki",    "icon": "webapp-viki",             "desktop": "WebApp-RakutenViki.desktop" },
+    { "name": "Nick Jr.",        "icon": "webapp-nick-jr",          "desktop": "WebApp-NickJr.desktop" },
+    { "name": "Cartoon Network", "icon": "webapp-cartoon-network",  "desktop": "WebApp-CartoonNetwork.desktop" }
+  ]
+}

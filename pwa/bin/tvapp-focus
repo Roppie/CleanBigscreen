@@ -1,0 +1,24 @@
+#!/bin/bash
+# tvapp-focus <substring> — haal een al open tv-venster naar voren.
+#
+# Exit 0 = er was al een venster voor deze app (het staat nu vooraan, de
+# aanroeper hoeft niets meer te starten). Exit 1 = niets gevonden.
+#
+# SPDX-License-Identifier: MIT
+set -u
+. "$HOME/.local/bin/tvapp-lib.sh"
+
+needle="${1:-}"
+[ -n "$needle" ] || exit 1
+
+for id in $(kdotool search --name "" 2>/dev/null); do
+    cls="$(tvapp_class_of "$id")"
+    tvapp_is_tvapp_class "$cls" || continue
+    tvapp_is_radio_class "$cls" && continue
+    case "$cls" in
+        *"$needle"*)
+            kdotool windowactivate "$id" >/dev/null 2>&1 && exit 0
+            ;;
+    esac
+done
+exit 1

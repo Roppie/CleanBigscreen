@@ -1,0 +1,16 @@
+[Unit]
+Description=Ververs de lijsten van de Verder kijken/Nieuw-widget
+
+[Service]
+Type=oneshot
+Environment=NIEUW_CACHE_MIN=0
+Environment=NIEUW_RESOLVE=1
+# De drie SPA's van de streamingdiensten (Rakuten TV, Viki, Filmzie) worden
+# hier met headless Chromium gerenderd; de widget zelf leest alleen de
+# DOM-snapshots uit ~/.cache/verderkijken/headless (12 uur geldig).
+Environment=NIEUW_HEADLESS=1
+# Geen shell-constructie: systemd ziet $HOME anders als (lege) variabelenaam.
+ExecStart=%h/.local/bin/verderkijken-json
+ExecStart=%h/.local/bin/nieuw-json
+StandardOutput=null
+StandardError=journal

@@ -1,0 +1,13 @@
+[Unit]
+Description=Titel/artiest van de spelende radiozender
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/nowplaying.py --loop
+Restart=always
+RestartSec=5
+StandardOutput=null
+StandardError=journal
+
+[Install]
+WantedBy=default.target

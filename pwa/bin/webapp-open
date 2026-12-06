@@ -1,0 +1,170 @@
+#!/bin/bash
+# webapp-open — open een URL als "webapp" in Chromium (fullscreen).
+#
+# Alles loopt via Chromium: geen native apps meer voor YouTube (VacuumTube),
+# VRT MAX, VTM GO, Play, PBS en WTV. Voordeel: één venster-model, één
+# controller/remote-gedrag en dezelfde fullscreen-ervaring op de tv.
+#
+# YouTube krijgt een eigen profiel + TV-user-agent, zodat YouTube de
+# Leanback-interface (grote tegels) toont i.p.v. de desktop-site. Een eigen
+# profiel is nodig omdat een al draaiend Chromium-proces zijn user-agent en
+# profiel deelt met nieuwe vensters.
+#
+# Gebruik:  webapp-open <url>
+#
+# SPDX-License-Identifier: MIT
+set -u
+
+url="${1:-}"
+[ -n "$url" ] || exit 2
+
+# Chromium-binary en platform-flags staan in chromium-lib.sh (zelfde map), zodat
+# Fedora/Nobara (/usr/lib64/...) en Debian/Raspberry Pi OS (/usr/bin/chromium)
+# allebei werken.
+. "$(dirname "$(readlink -f "$0")")/chromium-lib.sh"
+CHROME="$(tvbox_chromium_binary || true)"
+PROFILE_DIR="Default"
+
+# User-agent waarmee YouTube de tv-interface (Leanback) serveert.
+TV_UA="Mozilla/5.0 (Web0S; Linux/SmartTV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 Large Screen"
+
+# --- grafische sessie ------------------------------------------------------
+# Ook als dit script buiten de sessie (bv. via systemd/udev) gestart wordt.
+if [ -z "${XDG_RUNTIME_DIR:-}" ] && [ -d "/run/user/$(id -u)" ]; then
+    export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+fi
+if [ -z "${WAYLAND_DISPLAY:-}" ] && [ -S "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/wayland-0" ]; then
+    export WAYLAND_DISPLAY="wayland-0"
+fi
+PLATFORM_FLAG=""
+if [ -n "${WAYLAND_DISPLAY:-}" ]; then
+    PLATFORM_FLAG="--ozone-platform=wayland"
+elif [ -z "${DISPLAY:-}" ]; then
+    export DISPLAY=":0"
+    export XAUTHORITY="${XAUTHORITY:-$(ls "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"/xauth_* 2>/dev/null | head -1)}"
+fi
+
+# --- Stremio: eigen protocol ----------------------------------------------
+case "$url" in
+    stremio://*)
+        exec flatpak run --branch=stable --arch=x86_64 --command=stremio \
+            --file-forwarding com.stremio.Stremio @@u "$url" @@
+        ;;
+esac
+
+host="$(printf '%s' "$url" | sed -E 's#^[a-zA-Z]+://##; s#[/?#].*$##; s#^www\.##')"
+
+# --- één tv-app tegelijk ---------------------------------------------------
+# Elke webapp is een eigen venster (met eigen renderer) in hetzelfde
+# Chromium-profiel. Wat je niet meer ziet blijft gewoon geheugen vasthouden,
+# dus: eerst de andere tv-apps sluiten en dan pas starten. Het radiovenster en
+# gewone browservensters blijven staan (zie tvapp-close-others).
+#
+# Uitzondering: staat de startpagina van deze app al open, dan halen we dat
+# venster naar voren i.p.v. te sluiten en opnieuw te laden. Diepe links (een
+# aflevering uit "Nieuw"/"Verder kijken") slaan we nooit over: die moeten
+# echt geopend worden.
+rest="${url#*://}"; rest="${rest#*/}"
+segs=$(printf '%s' "$rest" | tr '/' '\n' | grep -c . || true)
+is_startpage=0
+case "$url" in
+    *\?*|*#*) ;;                       # query/hash = diepe link
+    *) [ "$segs" -le 1 ] && is_startpage=1 ;;
+esac
+if [ "$is_startpage" -eq 1 ] && "$HOME/.local/bin/tvapp-focus" "$host" >/dev/null 2>&1; then
+    exit 0
+fi
+"$HOME/.local/bin/tvapp-close-others" >/dev/null 2>&1 || true
+
+# --- geïnstalleerde Chromium-"apps" (PWA's) --------------------------------
+# Alleen voor de startpagina van de app: dan gebruiken we de echte webapp
+# (deelt de login met de site en start sneller).
+app_for_startpage() {
+    case "$host:$1" in
+        "vrt.be:https://www.vrt.be/vrtmax/")        echo "jdffbihfapdigojeipgcfjkghofemlno-Default" ;;
+        "vtmgo.be:https://vtmgo.be")                echo "jjnfciploiicolbgipgmhecahbaihdec-Default" ;;
+        "vtmgo.be:https://vtmgo.be/")               echo "jjnfciploiicolbgipgmhecahbaihdec-Default" ;;
+        "pbs.org:https://www.pbs.org/")             echo "kmgjpldhpncpbbbmbaalkgiejhmmkobj-Default" ;;
+        *)                                          echo "" ;;
+    esac
+}
+
+app_id="$(app_for_startpage "$url")"
+if [ -n "$app_id" ]; then
+    desktop="$HOME/.local/share/applications/chrome-$app_id.desktop"
+    if [ -f "$desktop" ]; then
+        exec kioclient exec "$desktop"
+    fi
+fi
+
+# --- geen KWallet: Chromium bewaart wachtwoorden zelf ----------------------
+# Anders komt er op de tv een KWallet-dialoog over de webapp heen.
+PW_FLAG="--password-store=basic"
+
+# --- geheugen -------------------------------------------------------------
+# Het aantal renderer-processen per app klein houden (Chromium deelt ze per
+# site). De echte winst komt van één tv-app tegelijk (zie hierboven).
+MEM_FLAGS="--renderer-process-limit=3 --process-per-site"
+# Op ARM: VAAPI/V4L2-flags; op x86_64 leeg (zie chromium-lib.sh).
+ARCH_FLAGS="$(tvbox_chromium_arch_flags)"
+
+# --- YouTube: altijd de tv-webapp (geen VacuumTube meer) -------------------
+case "$host" in
+    youtube.com|www.youtube.com|m.youtube.com|youtu.be)
+        vid=""
+        is_live=0
+        case "$url" in
+            *youtu.be/*)  vid="$(printf '%s' "$url" | sed -E 's#.*youtu\.be/([A-Za-z0-9_-]{11}).*#\1#')" ;;
+            */shorts/*)   vid="$(printf '%s' "$url" | sed -E 's#.*/shorts/([A-Za-z0-9_-]{11}).*#\1#')" ;;
+            *v=*)         vid="$(printf '%s' "$url" | sed -E 's#.*[?&]v=([A-Za-z0-9_-]{11}).*#\1#')" ;;
+            */live*)      # kanaal-livestream (bv. @NickJr/live): de video-id
+                          # wisselt, dus die zoeken we bij het starten op.
+                          is_live=1
+                          if command -v curl >/dev/null 2>&1; then
+                              vid="$(curl -sL --max-time 12 -A "$TV_UA" "$url" 2>/dev/null \
+                                     | grep -oE 'watch\?v=[A-Za-z0-9_-]{11}' | head -1 \
+                                     | sed -E 's#.*v=##')"
+                          fi
+                          ;;
+        esac
+        watch="https://www.youtube.com/tv"
+        if [ -n "$vid" ] && [ "${#vid}" -eq 11 ]; then
+            # In de browser werkt de tv-route wél (VacuumTube negeerde de hash).
+            watch="https://www.youtube.com/tv#/watch?v=$vid"
+            # Onthoud deze video voor de "Verder kijken"-rij. Niet voor een
+            # livestream: die hoort daar niet thuis.
+            if [ "$is_live" -eq 0 ]; then
+                ( "$HOME/.local/bin/vt-history" add "https://www.youtube.com/watch?v=$vid" >/dev/null 2>&1 & )
+            fi
+        fi
+        yt_profile="$HOME/.local/share/webapps/youtube"
+        mkdir -p "$yt_profile"
+        exec "$CHROME" \
+            --user-data-dir="$yt_profile" \
+            --no-first-run \
+            --no-default-browser-check \
+            --user-agent="$TV_UA" \
+            --app="$watch" \
+            $PW_FLAG \
+            $MEM_FLAGS \
+            $ARCH_FLAGS \
+            --start-fullscreen \
+            $PLATFORM_FLAG \
+            --class="webapp-youtube-tv" \
+            --name="webapp-youtube-tv"
+        ;;
+esac
+
+# --- alles wat web is: Chromium als losse app in volledig scherm -----------
+[ -n "$CHROME" ] || exit 3
+
+exec "$CHROME" \
+    --profile-directory="$PROFILE_DIR" \
+    --app="$url" \
+    $PW_FLAG \
+    $MEM_FLAGS \
+    $ARCH_FLAGS \
+    --start-fullscreen \
+    $PLATFORM_FLAG \
+    --class="webapp-$(printf '%s' "$host" | tr '.' '-')" \
+    --name="webapp-$(printf '%s' "$host" | tr '.' '-')"

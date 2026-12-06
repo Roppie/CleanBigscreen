@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=ARTE
+Comment=ARTE — docu's, films en concerten
+Exec=@BIN@/webapp-open https://www.arte.tv/en/
+Icon=webapp-arte
+StartupWMClass=webapp-arte-tv
+Terminal=false
+Categories=AudioVideo;Video;Network;

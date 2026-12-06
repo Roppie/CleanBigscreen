@@ -1,0 +1,48 @@
+#!/bin/bash
+# radio-open — start de lokale radiospeler in een kiosk-Chromiumvenster.
+#
+# Gebruik: radio-open <station-id>       (bv. radio1, klara, qmusic, ...)
+# De id's staan in ~/.local/share/verderkijken/radio-player.html.
+#
+# Er wordt een eigen Chromium-profiel gebruikt (webapps/radio) zodat een vorig
+# radiovenster betrouwbaar gesloten kan worden: anders spelen er twee streams
+# door elkaar wanneer je vanuit de zenderkiezer een andere zender kiest.
+
+STATION="${1:-radio1}"
+. "$(dirname "$(readlink -f "$0")")/chromium-lib.sh"
+CHROME="$(tvbox_chromium_binary || true)"
+[ -n "$CHROME" ] || { echo "radio-open: geen Chromium gevonden" >&2; exit 3; }
+ARCH_FLAGS="$(tvbox_chromium_arch_flags)"
+PROFILE="$HOME/.local/share/webapps/radio"
+ROOT="${TVBOX_ROOT:-$HOME/.local/share/tvbox}"
+# install.sh genereert een versie waarin de zenderlijst uit config/radio.json
+# komt; val terug op de statische pagina als die er (nog) niet is.
+PAGE="$ROOT/pwa/html/radio-player.generated.html"
+[ -f "$PAGE" ] || PAGE="$ROOT/pwa/html/radio-player.html"
+PLAYER="file://$PAGE#$STATION"
+
+# Welke zender speelt er? nowplaying.py leest dit en haalt de titel/artiest op.
+STATE="$HOME/.local/share/verderkijken/nowplaying.state"
+mkdir -p "$(dirname "$STATE")"
+printf '%s\n' "$STATION" > "$STATE"
+
+# Vorig radiovenster dicht. De [o] zorgt dat pkill dit script zelf niet raakt.
+pkill -f 'webapps/radi[o]' 2>/dev/null
+sleep 0.4
+
+# Eén tv-app tegelijk: een open video-webapp of Plex gaat dicht zodra je radio
+# start (het radiovenster zelf staat niet in die lijst, dus bij het wisselen
+# van zender blijft deze regel een no-op).
+"$HOME/.local/bin/tvapp-close-others" >/dev/null 2>&1 || true
+
+exec "$CHROME" \
+    --user-data-dir="$PROFILE" \
+    --profile-directory=Default \
+    --no-first-run --no-default-browser-check \
+    --password-store=basic \
+    --autoplay-policy=no-user-gesture-required \
+    --ozone-platform=wayland \
+    --start-fullscreen \
+    $ARCH_FLAGS \
+    --class=webapp-radio --name=webapp-radio \
+    --app="$PLAYER"

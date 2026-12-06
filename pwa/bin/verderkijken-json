@@ -1,0 +1,790 @@
+#!/usr/bin/python3
+# Verder-kijken data voor de Plasma-widget "Verder kijken".
+#
+# Bronnen:
+#   1. Stremio  — lokale bibliotheek (library_recent): wat je half bekeken hebt
+#   2. Chromium — geschiedenis van de webapps (VRT MAX, VTM GO, Play, WTV én
+#                 de streaming-apps: ARTE, Auvio, wedotv, NASA+, Internet
+#                 Archive, Filmzie, Rakuten Viki): afleveringen en films die je
+#                 in de browser bekeek
+#
+# Beide bronnen worden samengevoegd en op datum gesorteerd, zodat de rij een
+# mengeling is van "waar was ik mee bezig", ongeacht de app.
+#
+# Aanpasbaar via omgevingsvariabelen:
+#   VERDERKIJKEN_MAX_AGE_DAYS  (default 120)  - items ouder dan dit negeren
+#   VERDERKIJKEN_LIMIT         (default 12)   - maximaal aantal kaarten
+#   VERDERKIJKEN_MIN_PCT       (default 1)    - minimaal % bekeken (Stremio)
+#   VERDERKIJKEN_MAX_PCT       (default 95)   - maximaal % bekeken (bijna klaar)
+#
+# SPDX-License-Identifier: MIT
+
+import glob
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sqlite3
+import unicodedata
+import sys
+import tempfile
+from datetime import datetime, timedelta, timezone
+from urllib.parse import quote, urlparse
+
+MAX_AGE_DAYS = int(os.environ.get("VERDERKIJKEN_MAX_AGE_DAYS", "120"))
+LIMIT = int(os.environ.get("VERDERKIJKEN_LIMIT", "16"))
+MIN_PCT = float(os.environ.get("VERDERKIJKEN_MIN_PCT", "1"))
+MAX_PCT = float(os.environ.get("VERDERKIJKEN_MAX_PCT", "95"))
+
+HOME = os.path.expanduser("~")
+WEBAPP_OPEN = os.path.join(HOME, ".local/bin/webapp-open")
+ICON_CACHE = os.path.join(HOME, ".cache/verderkijken/icons")
+OG_CACHE = os.path.join(HOME, ".cache/verderkijken/og")
+
+STORAGE_PATTERNS = [
+    "~/.var/app/com.stremio.Stremio/data/stremio/storage/*/*/LocalStorage/localstorage.sqlite3",
+    "~/.local/share/stremio/storage/*/*/LocalStorage/localstorage.sqlite3",
+]
+
+CHROMIUM_PROFILES = [
+    "~/.config/chromium/Default/History",
+    "~/.config/chromium/Profile */History",
+]
+
+# Website -> (bronnaam, startpagina). Alleen sites met een eigen webapp.
+WEB_SOURCES = {
+    "vrt.be": ("VRT MAX", "https://www.vrt.be/vrtmax/"),
+    "vtmgo.be": ("VTM GO", "https://vtmgo.be"),
+    "play.tv": ("Play", "https://www.play.tv"),
+    "focus-wtv.be": ("WTV", "https://focus-wtv.be/wtv-live"),
+    # Sectie "Gratis streaming" van de launcher
+    "arte.tv": ("ARTE", "https://www.arte.tv/en/"),
+    "auvio.rtbf.be": ("RTBF Auvio", "https://auvio.rtbf.be/"),
+    "wedotv.com": ("wedotv", "https://www.wedotv.com/nl-be/"),
+    "plus.nasa.gov": ("NASA+", "https://plus.nasa.gov/"),
+    "archive.org": ("Internet Archive", "https://archive.org/details/movies"),
+    "filmzie.com": ("Filmzie", "https://filmzie.com/"),
+    "viki.com": ("Rakuten Viki", "https://www.viki.com/"),
+}
+
+# Wat je in de webapps van de zenders bekeek: alleen echte kijk-pagina's
+# (geen startpagina's, zoekresultaten, login of live-streams).
+WATCH_PATTERNS = {
+    "vtmgo.be": re.compile(r"^/vtmgo/afspelen/[0-9a-f-]{36}/?$"),
+    "vrt.be": re.compile(r"^/vrtmax/a-z/[^/]+/\d+/[^/]+/?$"),
+    "play.tv": re.compile(r"^/video/[^/]+/[^/]+-s\d+/[^/]+-s\d+-aflevering-\d+/?$"),
+    # ARTE: /en/videos/110201-001-A/naked-above-berlin-1-6/
+    "arte.tv": re.compile(r"^/[a-z]{2}/videos/\d{6}-\d{3}-[A-Z]/[^/]+/?$"),
+    # Auvio: /media/<slug>-<id> en /emission/<slug>-<id>
+    "auvio.rtbf.be": re.compile(r"^/(media|emission)/[a-z0-9-]+-\d+/?$"),
+    # wedotv: /nl-be/<slug> (categorie- en infopagina's vallen hieronder af)
+    "wedotv.com": re.compile(r"^/(nl-be|en|de|fr)/[A-Za-z0-9-]+/?$"),
+    # NASA+: /video/<slug>
+    "plus.nasa.gov": re.compile(r"^/video/[a-z0-9-]+/?$"),
+    # Internet Archive: /details/<identifier>
+    "archive.org": re.compile(r"^/details/[A-Za-z0-9._-]+$"),
+    # Filmzie: /content/<slug>
+    "filmzie.com": re.compile(r"^/content/[a-z0-9-]+/?$"),
+    # Viki: aflevering (/videos/<id>v) of programmapagina (/tv/<id>c-slug)
+    "viki.com": re.compile(r"^/(videos/\d+v|tv/\d+c(-[a-z0-9-]+)?)/?$"),
+}
+
+# Pagina's die op een kijk-URL lijken maar het niet zijn (categorieën,
+# informatie, collecties). Zonder deze lijst zou je "new-movies" als film
+# in "Verder kijken" zien.
+NOT_WATCHABLE = {
+    "wedotv.com": {
+        "movies", "series", "new-movies", "new-series", "channels", "contact",
+        "privacy", "terms", "imprint", "sport", "kids", "search", "live-tv",
+        "login", "register", "account", "faq",
+    },
+    "archive.org": {
+        "movies", "feature_films", "classic_tv", "television", "film_noir",
+        "newsandpublicaffairs", "community_media", "opensource_movies",
+        "audio", "details", "search", "advancedsearch",
+    },
+}
+
+# Aantal kaarten per zender-app in "Verder kijken" (het moet geen lange lijst worden)
+WEB_PER_APP = int(os.environ.get("VERDERKIJKEN_WEB_PER_APP", "2"))
+
+# De Vlaamse zenders eerst: die kaarten staan vooraan in de rij, de rest
+# (Stremio, YouTube, de gratis streamingdiensten) komt erachter. Aanpasbaar
+# met VERDERKIJKEN_PRIORITY (komma-lijst van bronnamen, leeg = geen voorrang).
+PRIORITY = {name.strip().lower() for name in
+            os.environ.get("VERDERKIJKEN_PRIORITY",
+                           "VRT MAX,VTM GO,Play,WTV").split(",")
+            if name.strip()}
+WEB_MAX_AGE_HOURS = int(os.environ.get("VERDERKIJKEN_WEB_HOURS", "72"))
+
+apps_env = os.environ.get("PATH", "")
+if os.path.join(HOME, ".local/bin") not in apps_env.split(":"):
+    os.environ["PATH"] = os.path.join(HOME, ".local/bin") + ":" + apps_env
+
+
+# ---------------------------------------------------------------- helpers ---
+def find_dbs():
+    found = []
+    for pattern in STORAGE_PATTERNS:
+        found.extend(glob.glob(os.path.expanduser(pattern)))
+    return found
+
+
+def read_key(db_path, key):
+    """Leest één key uit Stremio's LocalStorage, op een kopie (lock-vrij)."""
+    src_dir = os.path.dirname(db_path)
+    tmp = tempfile.mkdtemp(prefix="verderkijken-")
+    try:
+        for name in os.listdir(src_dir):
+            src = os.path.join(src_dir, name)
+            if os.path.isfile(src):
+                shutil.copy2(src, os.path.join(tmp, name))
+        con = sqlite3.connect(os.path.join(tmp, os.path.basename(db_path)))
+        try:
+            row = con.execute("select value from ItemTable where key=?", (key,)).fetchone()
+        finally:
+            con.close()
+        if not row:
+            return None
+        raw = row[0]
+        try:
+            text = raw.decode("utf-16-le")
+        except UnicodeDecodeError:
+            text = raw.decode("utf-8", "replace")
+        return json.loads(text)
+    except (sqlite3.Error, json.JSONDecodeError, OSError) as exc:
+        print(f"verderkijken: {db_path}: {exc}", file=sys.stderr)
+        return None
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def parse_time(value):
+    if not value:
+        return None
+    value = re.sub(r"(\.\d{6})\d+", r"\1", str(value))
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+def chromium_time(value):
+    """Chromium bewaart tijd als microseconden sinds 1601-01-01."""
+    try:
+        return datetime(1601, 1, 1, tzinfo=timezone.utc) + timedelta(microseconds=int(value))
+    except (TypeError, ValueError):
+        return None
+
+
+def episode_label(*candidates):
+    for text in candidates:
+        if not text:
+            continue
+        # Play: ...-s4/...-s4-aflevering-5 ; VRT: ...-s14a6/
+        m = re.search(r"-s(\d{1,2})[-/][^/]*?aflevering-(\d{1,3})", text, re.I)
+        if m:
+            return "S%02dE%02d" % (int(m.group(1)), int(m.group(2)))
+        m = re.search(r"[Ss](\d{1,2})\s*[Ee](\d{1,3})", text)
+        if not m:
+            m = re.search(r"[Ss](\d{1,2})\s*[Aa](\d{1,3})\b", text)
+        if not m:
+            m = re.search(r"-s(\d{1,2})a(\d{1,3})\b", text)
+        if m:
+            return "S%02dE%02d" % (int(m.group(1)), int(m.group(2)))
+        m = re.search(r"seizoen\s*(\d{1,2}).*?aflevering\s*(\d{1,3})", text, re.I)
+        if m:
+            return "S%02dE%02d" % (int(m.group(1)), int(m.group(2)))
+        m = re.search(r"-\s*(\d{1,2})\s*\((\d{1,3})\)", text)
+        if m:
+            return "S%02dE%02d" % (int(m.group(1)), int(m.group(2)))
+        # ARTE: "Naked Above Berlin (1/6)" -> "1/6"
+        m = re.search(r"\((\d{1,3})\s*/\s*(\d{1,3})\)", text)
+        if m:
+            return "%s/%s" % (m.group(1), m.group(2))
+        # Viki: "STROBE EDGE - Episode 3"
+        m = re.search(r"\bEpisode\s*(\d{1,4})\b", text, re.I)
+        if m:
+            return "E%02d" % int(m.group(1))
+    return ""
+
+
+def clean_title(title):
+    title = (title or "").strip()
+    title = re.split(r"\s+[|–—]\s+", title)[0]
+    title = re.sub(r"\s*(online kijken|kijk volledige aflevering|kijk alles van .*)$", "",
+                   title, flags=re.I)
+    title = re.sub(r"^Kijk (live )?(naar|online naar)\s+", "", title, flags=re.I)
+    title = re.sub(r"\s*[-–]\s*$", "", title)
+    return title.strip() or (title or "")
+
+
+def favicon(name, url):
+    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+    target = os.path.join(ICON_CACHE, slug + ".png")
+    if os.path.exists(target) and os.path.getsize(target) > 0:
+        return "file://" + target
+    host = (url or "").split("//")[-1].split("/")[0]
+    try:
+        os.makedirs(ICON_CACHE, exist_ok=True)
+        subprocess.run(["curl", "-sfL", "--max-time", "6",
+                        f"https://www.google.com/s2/favicons?sz=128&domain={host}",
+                        "-o", target], check=True, timeout=10)
+        if os.path.getsize(target) > 0:
+            return "file://" + target
+    except (subprocess.SubprocessError, OSError):
+        pass
+    return None
+
+
+def og_image(url):
+    """Zoek de poster/afbeelding van een aflevering (met cache van 7 dagen)."""
+    key = hashlib.sha1(url.encode("utf-8")).hexdigest()
+    cache_file = os.path.join(OG_CACHE, key + ".json")
+    try:
+        if os.path.exists(cache_file):
+            age = datetime.now().timestamp() - os.path.getmtime(cache_file)
+            if age < 7 * 86400:
+                with open(cache_file, "r", encoding="utf-8") as handle:
+                    return json.load(handle).get("image", "")
+    except (OSError, json.JSONDecodeError):
+        pass
+    image = ""
+    try:
+        html = subprocess.run(
+            ["curl", "-sfL", "--max-time", "8", "-A",
+             "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36",
+             url], capture_output=True, timeout=12, text=True, errors="replace").stdout
+        for pattern in (r'<meta[^>]+property="og:image"[^>]+content="([^"]+)"',
+                        r'<meta[^>]+content="([^"]+)"[^>]+property="og:image"'):
+            m = re.search(pattern, html)
+            if m:
+                image = m.group(1).replace("&amp;", "&")
+                break
+    except (subprocess.SubprocessError, OSError):
+        pass
+    try:
+        os.makedirs(OG_CACHE, exist_ok=True)
+        with open(cache_file, "w", encoding="utf-8") as handle:
+            json.dump({"image": image}, handle)
+    except OSError:
+        pass
+    return image
+
+
+def program_of(title, path, host=""):
+    """'Community S2 A14 Advanced Dungeons & Dragons - Online kijken - VTM GO'
+    -> 'Community' (zodat je per programma één kaart krijgt).
+
+    Elke streamingdienst schrijft de titel anders; de host bepaalt welke
+    opkuisregel er eerst komt.
+    """
+    text = (title or "").split("|")[0]
+    if host == "filmzie.com":
+        text = re.sub(r"^Filmzie\s*[-–]\s*", "", text, flags=re.I)
+    elif host == "auvio.rtbf.be":
+        text = re.sub(r"\s*[-–]\s*Auvio$", "", text, flags=re.I)
+        text = re.split(r"\s+[-–]\s+", text)[0]
+        text = re.split(r"\s+:\s+", text)[0]
+    elif host == "arte.tv":
+        text = re.sub(r"\s*\(\d+\s*/\s*\d+\)", "", text)
+        text = re.split(r"\s+[-–]\s+", text)[0]
+    elif host == "archive.org":
+        text = re.split(r"\s+:\s+", text)[0]
+    elif host in ("viki.com", "plus.nasa.gov", "wedotv.com"):
+        text = re.sub(r"\s*[-–]\s*Episode\s*\d+.*$", "", text, flags=re.I)
+
+    text = re.sub(r"\s*[-–]?\s*online (kijken|gratis).*$", "", text, flags=re.I)
+    text = re.sub(r"\s*[-–]\s*kijk (volledige|alles).*$", "", text, flags=re.I)
+    text = re.sub(r"^Kijk\s+(live\s+)?(naar\s+|online naar\s+)?", "", text, flags=re.I)
+    text = re.sub(r"^Bekijk\s+", "", text, flags=re.I)
+    text = re.sub(r"\s*\(\d{4}\)\s*$", "", text)
+    text = re.sub(r"\s+S\d+\s*[Aa]\d+.*$", "", text)
+    text = re.sub(r"\s*[-–]\s*S\d+\b.*$", "", text)
+    text = re.sub(r"\s*[-–]\s*\d+\s*\(\d+\).*$", "", text)
+    text = text.strip(" -–:|")
+    if text:
+        return text
+    parts = [p for p in (path or "").split("/") if p]
+    for part in reversed(parts):
+        if re.match(r"^(afspelen|\d+|[0-9a-f-]{36})$", part, re.I):
+            continue
+        if re.search(r"-s\d+(a\d+)?$", part, re.I):
+            continue
+        return part.replace("~", " ").replace("-", " ").strip().title()
+    return "?"
+
+
+def tvmaze_poster(name):
+    """Poster via de gratis TVmaze-API (VRT MAX en VTM GO geven geen og:image)."""
+    cache_path = os.path.join(HOME, ".cache/verderkijken/tv-images.json")
+    try:
+        with open(cache_path, encoding="utf-8") as handle:
+            cache = json.load(handle)
+    except (OSError, json.JSONDecodeError):
+        cache = {}
+    key = (name or "").lower().strip()
+    if key in cache:
+        return cache[key]
+    image = ""
+    try:
+        url = "https://api.tvmaze.com/search/shows?q=" + quote(name or "")
+        out = subprocess.run(["curl", "-sfL", "--max-time", "10",
+                              "-A", "verderkijken-widget/1.0", url],
+                             capture_output=True, timeout=14, text=True)
+        for entry in json.loads(out.stdout or "[]"):
+            poster = ((entry or {}).get("show") or {}).get("image") or {}
+            if poster.get("medium"):
+                image = poster["medium"]
+                break
+    except (subprocess.SubprocessError, OSError, json.JSONDecodeError):
+        image = ""
+    cache[key] = image
+    try:
+        os.makedirs(os.path.dirname(cache_path), exist_ok=True)
+        with open(cache_path, "w", encoding="utf-8") as handle:
+            json.dump(cache, handle)
+    except OSError:
+        pass
+    return image
+
+
+def launch(url):
+    """Altijd via webapp-open: Chromium-webapp i.p.v. de standaardbrowser."""
+    if os.path.exists(WEBAPP_OPEN):
+        return [WEBAPP_OPEN, url]
+    return ["xdg-open", url]
+
+
+# ---------------------------------------------------------------- bronnen ---
+def build_stremio_items():
+    cutoff = datetime.now(timezone.utc) - timedelta(days=MAX_AGE_DAYS)
+    items = []
+    for db in find_dbs():
+        data = read_key(db, "library_recent")
+        if not data:
+            continue
+        for meta_id, entry in (data.get("items") or {}).items():
+            state = entry.get("state") or {}
+            offset = state.get("timeOffset") or 0
+            duration = state.get("duration") or 0
+            if offset <= 0 or duration <= 0:
+                continue
+            pct = 100.0 * offset / duration
+            if pct < MIN_PCT or pct > MAX_PCT:
+                continue
+            watched = parse_time(state.get("lastWatched")) or parse_time(entry.get("_mtime"))
+            if watched and watched < cutoff:
+                continue
+            media_type = entry.get("type") or "movie"
+            video_id = state.get("video_id") or meta_id
+            if media_type == "series":
+                link = f"stremio:///detail/series/{meta_id}/{video_id}"
+            else:
+                link = f"stremio:///detail/movie/{meta_id}"
+            items.append({
+                "id": meta_id,
+                "name": entry.get("name") or meta_id,
+                "type": media_type,
+                "poster": entry.get("poster") or "",
+                "episode": episode_label(video_id, entry.get("name")),
+                "pct": round(pct, 1),
+                "position": int(offset),
+                "duration": int(duration),
+                "lastWatched": watched.isoformat() if watched else "",
+                "source": "Stremio",
+                "link": link,
+                "cmd": launch(link),
+            })
+    return items
+
+
+MOVIE_HOSTS = {"filmzie.com", "archive.org", "plus.nasa.gov", "wedotv.com"}
+
+
+def kind_of(host):
+    """Film of aflevering? Bepaalt alleen het `type`-veld in de JSON."""
+    return "movie" if host in MOVIE_HOSTS else "episode"
+
+
+def watchable(host, path):
+    """Filtert categorie- en infopagina's weg die op een kijk-URL lijken."""
+    segments = [seg for seg in (path or "").split("/") if seg]
+    slug = segments[-1] if segments else ""
+    if host == "wedotv.com":
+        if slug.lower() in NOT_WATCHABLE["wedotv.com"]:
+            return False
+        if re.search(r"-(movies|series|channels|2026)$", slug, re.I):
+            return False
+    if host == "archive.org":
+        if slug.lower() in NOT_WATCHABLE["archive.org"]:
+            return False
+        # Echte items hebben een identifier met underscores of hoofdletters
+        # ("night_of_the_living_dead"); losse categorieën niet.
+        if not re.search(r"[_A-Z]", slug):
+            return False
+    if host == "filmzie.com" and slug in ("home", "movies", "shows"):
+        return False
+    return True
+
+
+def build_web_items():
+    """Wat je in de webapps van de zenders bekeek (VRT MAX, VTM GO, Play, ...).
+
+    Bron: de Chromium-geschiedenis (titel + URL). Per app maximaal
+    WEB_PER_APP programma's, en per programma alleen de laatst bekeken
+    aflevering - anders wordt het één lange lijst.
+    """
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=WEB_MAX_AGE_HOURS)
+    paths = []
+    for pattern in CHROMIUM_PROFILES:
+        paths.extend(glob.glob(os.path.expanduser(pattern)))
+    paths.extend(glob.glob(os.path.expanduser("~/.local/share/webapps/*/Default/History")))
+
+    rows_all = []
+    for path in paths:
+        if not os.path.exists(path):
+            continue
+        tmpdir = tempfile.mkdtemp(prefix="verderkijken-hist-")
+        target = os.path.join(tmpdir, "History")
+        try:
+            shutil.copy2(path, target)
+            for ext in ("-wal", "-shm"):
+                if os.path.exists(path + ext):
+                    shutil.copy2(path + ext, target + ext)
+            con = sqlite3.connect(target)
+            try:
+                rows = con.execute(
+                    "select url, title, last_visit_time from urls "
+                    "where last_visit_time > 0 order by last_visit_time desc limit 2000"
+                ).fetchall()
+            finally:
+                con.close()
+        except (sqlite3.Error, OSError) as exc:
+            print(f"verderkijken: {path}: {exc}", file=sys.stderr)
+            continue
+        finally:
+            shutil.rmtree(tmpdir, ignore_errors=True)
+
+        for url, title, visit in rows:
+            parsed = urlparse(url)
+            host = re.sub(r"^(www|m)\.", "", (parsed.hostname or "").lower())
+            pattern = WATCH_PATTERNS.get(host)
+            if not pattern or not pattern.match(parsed.path or "/"):
+                continue
+            if not watchable(host, parsed.path or "/"):
+                continue
+            when = chromium_time(visit)
+            if when and when < cutoff:
+                continue
+            rows_all.append((when, host, url.split("?")[0], title or ""))
+
+    rows_all.sort(key=lambda row: row[0] or datetime(1970, 1, 1, tzinfo=timezone.utc),
+                  reverse=True)
+
+    items, per_source, seen = [], {}, set()
+    for when, host, url, title in rows_all:
+        source = WEB_SOURCES[host][0]
+        if per_source.get(source, 0) >= WEB_PER_APP:
+            continue
+        path = urlparse(url).path
+        name = program_of(title, path, host)
+        key = (source, name.lower())
+        if key in seen:
+            continue
+        seen.add(key)
+        poster = og_image(url)
+        is_logo = False
+        if not poster:
+            poster = tvmaze_poster(name) or ""
+        if not poster:
+            poster = favicon(source, WEB_SOURCES[host][1]) or ""
+            is_logo = True
+        items.append({
+            "id": f"web:{url}",
+            "name": name,
+            "type": kind_of(host),
+            "poster": poster,
+            "logo": bool(poster and is_logo),
+            "episode": episode_label(urlparse(url).path, title),
+            "pct": 0,
+            "lastWatched": when.isoformat() if when else "",
+            "source": source,
+            "link": url,
+            "cmd": launch(url),
+        })
+        per_source[source] = per_source.get(source, 0) + 1
+    return items
+
+
+# ------------------------------------------------------------------ Kodi ---
+KODI_DBS = [
+    "~/.var/app/tv.kodi.Kodi/.local/share/kodi/userdata/Database/MyVideos*.db",
+    "~/.kodi/userdata/Database/MyVideos*.db",
+]
+KODI_CMD = ["flatpak", "run", "tv.kodi.Kodi"]
+
+
+def build_kodi_items():
+    """Wat je in Kodi half bekeken hebt (bookmarks in MyVideos.db)."""
+    dbs = []
+    for pattern in KODI_DBS:
+        dbs.extend(glob.glob(os.path.expanduser(pattern)))
+    if not dbs:
+        return []
+    db = sorted(dbs)[-1]
+
+    cutoff = datetime.now(timezone.utc) - timedelta(days=MAX_AGE_DAYS)
+    items = []
+    tmpdir = tempfile.mkdtemp(prefix="verderkijken-kodi-")
+    try:
+        target = os.path.join(tmpdir, os.path.basename(db))
+        for ext in ("", "-wal", "-shm"):
+            if os.path.exists(db + ext):
+                shutil.copy2(db + ext, target + ext)
+        con = sqlite3.connect(target)
+        con.row_factory = sqlite3.Row
+        try:
+            tables = {r[0] for r in con.execute(
+                "select name from sqlite_master where type='table'")}
+            if not {"bookmark", "files"}.issubset(tables):
+                return []
+            rows = con.execute(
+                """
+                select b.timeInSeconds as pos, b.totalTimeInSeconds as total,
+                       f.lastPlayed as played, f.strFilename as path,
+                       e.c00 as epTitle, e.c12 as season, e.c13 as episode,
+                       e.idShow as idShow,
+                       m.c00 as movieTitle, m.idMovie as idMovie
+                from bookmark b
+                join files f on f.idFile = b.idFile
+                left join episode e on e.idFile = b.idFile
+                left join movie m on m.idFile = b.idFile
+                where b.timeInSeconds > 0 and b.totalTimeInSeconds > 0
+                order by b.timeInSeconds desc
+                """
+            ).fetchall()
+            if "art" not in tables:
+                art = {}
+            else:
+                art = {}
+                for row in con.execute(
+                        "select media_id, media_type, type, url from art where type='poster' and url != ''"):
+                    art[(row["media_type"], row["media_id"])] = row["url"]
+        finally:
+            con.close()
+    except (sqlite3.Error, OSError) as exc:
+        print(f"verderkijken: kodi: {exc}", file=sys.stderr)
+        return []
+    finally:
+        shutil.rmtree(tmpdir, ignore_errors=True)
+
+    for row in rows:
+        pos, total = row["pos"] or 0, row["total"] or 0
+        if total <= 0:
+            continue
+        pct = 100.0 * pos / total
+        if pct < MIN_PCT or pct > MAX_PCT:
+            continue
+        played = None
+        if row["played"]:
+            played = parse_time(str(row["played"]).replace(" ", "T") + "+00:00")
+        if played and played < cutoff:
+            continue
+
+        is_episode = bool(row["epTitle"] or row["idShow"])
+        if is_episode:
+            show = ""
+            poster = art.get(("tvshow", row["idShow"]), "")
+            season, episode = row["season"], row["episode"]
+            label = ("S%02dE%02d" % (season, episode)
+                     if season is not None and episode is not None else "")
+            name = row["epTitle"] or os.path.basename(row["path"] or "?")
+        else:
+            poster = art.get(("movie", row["idMovie"]), "")
+            name = row["movieTitle"] or os.path.basename(row["path"] or "?")
+            label = ""
+
+        items.append({
+            "id": "kodi:" + (row["path"] or name),
+            "name": name,
+            "type": "episode" if is_episode else "movie",
+            "poster": poster,
+            "episode": label,
+            "pct": round(pct, 1),
+            "position": int(pos),
+            "duration": int(total),
+            "lastWatched": played.isoformat() if played else "",
+            "source": "Kodi",
+            "link": "",
+            "cmd": KODI_CMD,
+        })
+    return items
+
+
+def build_apps():
+    """Tegels voor de apps waarmee je verder kunt kijken."""
+    candidates = [
+        ("Stremio", "com.stremio.Stremio"),
+        ("VacuumTube", "rocks.shy.VacuumTube"),
+        ("VRT MAX", "chrome-jdffbihfapdigojeipgcfjkghofemlno-Default"),
+        ("VTM GO", "chrome-jjnfciploiicolbgipgmhecahbaihdec-Default"),
+        ("Kodi", "tv.kodi.Kodi"),
+        ("VLC", "org.videolan.VLC"),
+    ]
+    dirs = [
+        os.path.join(HOME, ".local/share/flatpak/exports/share/applications"),
+        "/var/lib/flatpak/exports/share/applications",
+        "/usr/share/applications",
+        os.path.join(HOME, ".local/share/applications"),
+    ]
+    out = []
+    for label, desktop_id in candidates:
+        path = None
+        for directory in dirs:
+            candidate = os.path.join(directory, desktop_id + ".desktop")
+            if os.path.exists(candidate):
+                path = candidate
+                break
+        if not path:
+            continue
+        name, icon = label, "application-x-executable"
+        try:
+            with open(path, "r", encoding="utf-8", errors="replace") as handle:
+                for line in handle:
+                    if line.startswith("Name=") and name == label:
+                        name = line.split("=", 1)[1].strip()
+                    if line.startswith("Icon="):
+                        icon = line.split("=", 1)[1].strip()
+                        break
+        except OSError:
+            pass
+        if icon.startswith("/"):
+            icon = "file://" + icon
+        out.append({
+            "name": name,
+            "icon": icon,
+            "cmd": ["kioclient", "exec", path],
+        })
+    return out
+
+
+# ---------------------------------------------------- VacuumTube (lokaal) ---
+VT_HISTORY = os.path.join(HOME, ".local/share/verderkijken/vacuumtube.json")
+
+
+def build_youtube_items():
+    """Video's die op deze machine in VacuumTube geopend zijn.
+
+    Geen percentage beschikbaar; VacuumTube zelf hervat de positie als dezelfde
+    link opnieuw geopend wordt. pct=0 => geen voortgangsbalkje.
+    """
+    # Eerst de Chromium-historiek bijwerken: video's die je binnen de
+    # YouTube-webapp start komen anders nooit in de lijst.
+    try:
+        subprocess.run([os.path.join(HOME, ".local/bin/vt-history"), "sync"],
+                       timeout=20, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except Exception:
+        pass
+    try:
+        with open(VT_HISTORY) as f:
+            hist = json.load(f)
+    except Exception:
+        return []
+    if not isinstance(hist, list):
+        return []
+    out = []
+    # bewust maximaal 4: de rij moet een mengeling blijven, niet een YouTube-lijst
+    for e in hist[:4]:
+        vid = e.get("id") or ""
+        if not vid:
+            continue
+        url = "https://www.youtube.com/watch?v=" + vid
+        out.append({
+            "id": "yt:" + vid,
+            "name": e.get("title") or vid,
+            "type": "episode",
+            "poster": e.get("poster") or ("https://i.ytimg.com/vi/%s/hqdefault.jpg" % vid),
+            "logo": False,
+            "episode": e.get("channel") or "",
+            "pct": 0,
+            "lastWatched": e.get("ts") or "",
+            "source": "VacuumTube",
+            "link": url,
+            "cmd": launch(url),
+        })
+    return out
+
+
+def main():
+    # Stremio levert een echte "verder kijken"-positie (percentage). De
+    # Chromium-webapps van de zenders (VRT MAX, VTM GO, Play) leveren alleen
+    # de afleveringspagina uit de browsergeschiedenis, zonder percentage; die
+    # komen er met maximaal WEB_PER_APP (2) kaarten per app bij. Zet
+    # VERDERKIJKEN_WEB=0 om ze weg te laten.
+    if os.environ.get("VERDERKIJKEN_WEB", "1") == "1":
+        items = build_stremio_items() + build_web_items() + build_kodi_items() + build_youtube_items()
+    else:
+        items = build_stremio_items() + build_kodi_items() + build_youtube_items()
+    items.sort(key=lambda i: i.get("lastWatched") or "", reverse=True)
+
+    # Dezelfde titel uit twee bronnen (bv. Community in Stremio én op VTM GO)
+    # geeft één kaart: die van de laatst bekeken bron.
+    def title_key(name):
+        text = unicodedata.normalize("NFKD", (name or "").lower())
+        text = "".join(ch for ch in text if not unicodedata.combining(ch))
+        text = re.sub(r"[^a-z0-9]+", " ", text).strip()
+        return re.sub(r"^(the|de|het|een|a)\s+", "", text)
+
+    merged, order = {}, []
+    for item in items:
+        key = title_key(item.get("name"))
+        if not key:
+            order.append(id(item))
+            merged[id(item)] = item
+            continue
+        previous = merged.get(key)
+        if previous is None:
+            merged[key] = item
+            order.append(key)
+            continue
+        prev_when = parse_time(previous.get("lastWatched")) or datetime.min.replace(tzinfo=timezone.utc)
+        this_when = parse_time(item.get("lastWatched")) or datetime.min.replace(tzinfo=timezone.utc)
+        keep = previous
+        if this_when > prev_when:
+            keep = item
+        elif this_when == prev_when and (item.get("pct") or 0) > (previous.get("pct") or 0):
+            keep = item
+        merged[key] = keep
+    items = [merged[key] for key in order]
+
+    # Vlaamse zenders vooraan, daarna de rest. Binnen elke groep blijft de
+    # volgorde op lastWatched staan.
+    if PRIORITY:
+        first = [i for i in items if (i.get("source") or "").lower() in PRIORITY]
+        rest = [i for i in items if (i.get("source") or "").lower() not in PRIORITY]
+        items = first + rest
+
+    # maximaal 2 kaarten per bron achter elkaar, zodat het een mengeling blijft
+    picked, per_source = [], {}
+    for item in items:
+        source = item.get("source", "?")
+        cap = WEB_PER_APP if source in {v[0] for v in WEB_SOURCES.values()} else 4
+        if per_source.get(source, 0) >= cap:
+            continue
+        picked.append(item)
+        per_source[source] = per_source.get(source, 0) + 1
+        if len(picked) >= LIMIT:
+            break
+
+    print(json.dumps({
+        "generated": datetime.now(timezone.utc).isoformat(),
+        "items": picked,
+        "apps": build_apps(),
+    }, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()

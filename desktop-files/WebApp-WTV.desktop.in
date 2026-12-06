@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=WTV
+Comment=Focus WTV — regionale zender West-Vlaanderen
+Exec=@BIN@/webapp-open https://focus-wtv.be/wtv-live
+Icon=webapp-wtv
+StartupWMClass=webapp-focus-wtv-be
+Terminal=false
+Categories=AudioVideo;Video;Network;
