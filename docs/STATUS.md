@@ -1303,17 +1303,17 @@ On the first `install.sh` the original files were preserved once as
 
 | File | What |
 |---|---|
-| `pwa/games/pinball.html` | pinball table with 3 bumpers, 4 targets, 2 flippers, 3 balls, best score |
-| `pwa/games/snake.html` | 26x18 grid snake, speeds up per food, best score |
-| `pwa/games/minigolf.html` | 5 holes (par 2/2/3/3/4) with blocks, drag-to-aim, scorecard |
+| `pwa/games/pinball.html` | pinball table with 3 bumpers, 4 targets, 2 slingshots, 2 flippers, 3 balls, multiplier/jackpot/extra ball, best score |
+| `pwa/games/snake.html` | 26x18 grid snake, combo chain, golden apple, top-5 scores |
+| `pwa/games/minigolf.html` | 5 holes (par 2/2/3/3/4) with blocks, click-to-aim (airmouse), streaks, scorecard |
 | `pwa/bin/game-open` | starts a game in kiosk Chromium in its own profile |
 | `desktop-files/Game-*.desktop.in` | the three tiles (`Exec=@BIN@/game-open <game>`) |
 | `icons/game-{pinball,snake,minigolf}.png` | 512x512 icons, rendered by `install.sh` in 256/128/64 too |
 
 All three are one self-contained HTML file: canvas 2D, `requestAnimationFrame`,
 `localStorage` for the best score, no network, no fonts to download. Keys:
-`←`/`→` and `Enter`/`N` (pinball), arrows/WASD, `Enter`, `Space` (snake), and a
-drag with the airmouse plus `Enter`/`R` (mini golf).
+`←`/`→` and `Enter`/`N` (pinball), arrows/WASD, `Enter`, `Space` (snake), move +
+click + click with the airmouse, `←`/`→`, `Enter`, `R` (mini golf).
 
 ### 3. How a game gets on screen
 
@@ -1332,6 +1332,9 @@ streaming" and "Recent". Two things that mattered there:
   (the Application-category row that filters `ApplicationCategoriesRole` for
   `Game`). It was renamed to `appGamesView`; two identical ids make the whole
   plasmoid fail to load.
+* that stock row also *showed* our three tiles a second time, because
+  `Game-*.desktop` carries `Categories=Game;…` (which it must, for menus and
+  KRunner). The row has since been removed altogether — see the next section.
 * the tiles are data: `config/tiles.json` → `"games": [...]`, read through
   `cbs-json tiles` (which now also passes the `games` key through). Without the
   file the `ListModel` in the QML is the fallback, exactly like the other rows.
@@ -1363,3 +1366,96 @@ the default profile).
   (`mouseto`/`buttondown`/`buttonup`); ball sunk, hole 2 with its block renders,
   strokes/total update.
 * Screenshots: `docs/screenshots/10-games-en.jpg` … `13-minigolf-en.jpg`.
+
+## 6 December 2026 (later) — games polished, and one Games row instead of two
+
+### 1. Two "Spellen" rows
+
+After the games were installed the home screen showed two rows called "Spellen":
+`cbsGamesView` (our tiles) and the stock `appGamesView` (every application with
+`Categories=Game`, which includes our three desktop files *and* the Steam games
+on this box).
+
+First attempt — filter our three storage ids out of `appGamesView` — removed the
+duplicate tiles but left two rows with the same title, which still reads as a
+bug on a TV.
+
+What it is now:
+
+* the stock `appGamesView` is gone (it was a copy of the stock homescreen and
+  only existed for the Game category);
+* `cbsGamesView` is the only row called "Games";
+* `appsView` ("Applications") no longer filters `Game` out; it only hides our
+  own three storage ids (`ApplicationStorageIdRole`), so Steam and other
+  installed games stay reachable in one alphabetical row instead of getting a
+  second "Games" row.
+
+`Categories=Game…` stays in `Game-*.desktop`: menus, KRunner and the
+applications list still want it.
+
+### 2. Mini golf and the airmouse
+
+Drag-to-aim assumed a mouse that stays put while the button is held. An airmouse
+does the opposite: the pointer keeps moving with every wobble of your hand, so
+the drag length (the power) changed all the time and the shot went anywhere.
+
+The new scheme never needs a drag:
+
+1. the aim line follows the pointer (ball → cursor),
+2. click: the aim is frozen and the power meter starts sweeping,
+3. click again: the shot goes with the power of that moment.
+
+`←`/`→` turn the aim, `Enter`/`Space` work the meter the same way, `R` replays
+the hole. The ball is drawn with a trail, the hole glows when the ball gets
+close, and the flag waves; a hole in one bursts confetti and plays an arpeggio.
+Streaks (par or better in a row), holes in one, the best streak and the best
+round (`cbs-minigolf-best`, lowest total strokes) are kept.
+
+### 3. Snake: combo instead of one apple at a time
+
+* Eating within 2,2 s after the previous apple keeps a combo alive: ×2 … ×5,
+  the score per apple and the pitch of the beep go up with it. A bar under the
+  score shows how long the combo still lasts.
+* Every fourth apple there is a chance of a golden apple (+50 × combo, two
+  segments of growth) that disappears after 8 s.
+* Score popups, particles, a red flash and a screen shake on death, and the
+  top-5 scores in `localStorage` (`cbs-snake-scores`) next to the single best
+  score that was there before.
+* Direction changes are buffered (two deep), so a quick double turn on a remote
+  no longer eats an input; the board got a checker pattern and the snake a
+  tongue.
+
+### 4. Pinball: multiplier, jackpot, extra ball
+
+* Bumpers, targets and slingshots score, and every hit within 2,6 s keeps a
+  combo counter alive: 3 hits is ×2, up to ×5. The panel shows the multiplier
+  and a bar that drains when you stop hitting.
+* All four wall targets in one run is a JACKPOT (2 000 × multiplier) and resets
+  the targets.
+* 5 000 points gives one extra ball (once per game).
+* Two slingshot triangles and two posts were added next to the flippers,
+  physics runs in substeps (a 2 600 px/s ball would otherwise tunnel through a
+  bumper) and the launch is strong enough (-1 720 px/s) to actually reach the
+  bumpers — the old -1 250 died halfway up the table.
+* A ball that sits still for 3 s gets a small nudge, so a game can never hang.
+
+### 5. Sound
+
+No audio files: every game synthesises its own sound with the Web Audio API
+(`OscillatorNode` + a noise buffer for the mechanical bits): putt, wall tap,
+sink arpeggio, bumper, flipper clack, drain, jackpot fanfare. If the browser
+refuses to start an `AudioContext` (no user gesture yet), everything simply
+stays silent — no error, no broken game.
+
+### 6. Tested
+
+* `node --check` on the three scripts, then a logic harness in node with stubs
+  for canvas/DOM/audio: snake eats/grows/chains combos and dies against the
+  wall with the high score stored; pinball launches, scores, multiplies ×2,
+  pays the jackpot and resets the targets; mini golf charges, shoots at exactly
+  `power × 1 500`, rolls out and sinks.
+* Headless Chromium on the box (`--headless=new --screenshot`) for the three
+  layouts, plus a pointer-event test for the new mini golf flow (pointermove →
+  aim, pointerdown → charge, pointerdown → shot with `strokes = 1`).
+* Not yet verified on the TV itself: the plasmoid change needs a plasmashell
+  restart, and the airmouse needs a human hand.

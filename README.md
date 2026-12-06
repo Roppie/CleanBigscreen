@@ -83,9 +83,12 @@ are plain HTML5 canvas games: one file each, no network, no ads, no tracking.
 
 | Game | Controls |
 |---|---|
-| **Pinball** | `←` `→` flippers, `Enter`/`Space` launches the ball, `N` new game |
-| **Snake** | arrows (or WASD) to steer, `Enter` start/restart, `Space` pause |
-| **Mini golf** | drag from the ball with the airmouse (or a finger on a touch screen) to aim: the longer the drag, the harder the shot. `Enter` next hole, `R` replay the hole |
+| **Pinball** | `←` `→` flippers, `Enter`/`Space` launches the ball, `N` new game. Bumpers and targets build a multiplier (×1 … ×5) as long as you keep hitting; all four targets is a jackpot, and 5 000 points is an extra ball |
+| **Snake** | arrows (or WASD) to steer, `Enter` start/restart, `Space` pause. Eat within 2,2 s to chain a combo (×2 … ×5), and catch the golden apple before it disappears |
+| **Mini golf** | airmouse: move to aim, click to lock the aim and start the power meter, click again to shoot. `←` `→` turn, `Enter`/`Space` the same, `R` replays the hole. Streaks (par or better in a row), holes in one and the best round are kept |
+
+All three have synthesised sound (Web Audio, no files), score popups, a screen
+shake on a big hit, and the best score in `localStorage`.
 
 ![Mini golf](docs/screenshots/13-minigolf-en.jpg)
 
@@ -94,8 +97,10 @@ are plain HTML5 canvas games: one file each, no network, no ads, no tracking.
   score). No CDN, no fonts to download — the same files run on x86_64 and on a
   Raspberry Pi.
 * **Remote and airmouse first.** Nothing needs a mouse pointer except mini golf,
-  and nothing needs a keyboard shortcut that a TV remote cannot send. Big
-  targets, big text, no menus.
+  and there the pointer sets the direction while the button only works the power
+  meter — you never have to drag, which is exactly what an airmouse cannot do.
+  Nothing needs a keyboard shortcut that a TV remote cannot send. Big targets,
+  big text, no menus.
 * **One window at a time.** `game-open <game>` starts the game in kiosk Chromium
   in its own profile (`~/.local/share/webapps/games`), so it never fights with
   the streaming web apps. A playing radio keeps playing; another TV app is closed

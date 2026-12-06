@@ -366,17 +366,23 @@ FocusScope {
         DelegateListView {
             id: appsView
             property var currentViewUpwards: visible ? appsView : recentView.currentViewUpwards
-            property var currentViewDownwards: visible ? appsView : appGamesView.currentViewDownwards
+            property var currentViewDownwards: visible ? appsView : null
 
+            // Alles, ook applicaties met Categories=Game, behalve onze eigen drie:
+            // die staan in cbsGamesView hierboven. De overige games (Steam, …)
+            // horen hier — anders zou de home screen twee rijen "Spellen" hebben.
             title: i18n("Applications")
             visible: count > 0
             enabled: count > 0
             model: KItemModels.KSortFilterProxyModel {
                 sourceModel: Plasmoid.applicationListModel
-                filterRoleName: "ApplicationCategoriesRole"
                 filterRowCallback: function (source_row, source_parent) {
-                    var cats = sourceModel.data(sourceModel.index(source_row, 0, source_parent), ApplicationListModel.ApplicationCategoriesRole);
-                    return cats.indexOf("Game") === -1;
+                    const sourceIndex = sourceModel.index(source_row, 0, source_parent);
+                    const storageId = String(sourceModel.data(sourceIndex,
+                        ApplicationListModel.ApplicationStorageIdRole) || "");
+                    return storageId !== "Game-Pinball.desktop"
+                        && storageId !== "Game-Snake.desktop"
+                        && storageId !== "Game-Minigolf.desktop";
                 }
             }
 
@@ -389,35 +395,11 @@ FocusScope {
             }
 
             navigationUp: recentView.currentViewUpwards
-            navigationDown: appGamesView.currentViewDownwards
-        }
-
-        DelegateListView {
-            id: appGamesView
-            property var currentViewUpwards: visible ? appGamesView : appsView.currentViewUpwards
-            property var currentViewDownwards: visible ? appGamesView : null
-
-            title: i18n("Games")
-            visible: count > 0
-            enabled: count > 0
-            model: KItemModels.KSortFilterProxyModel {
-                sourceModel: Plasmoid.applicationListModel
-                filterRoleName: "ApplicationCategoriesRole"
-                filterRowCallback: function (source_row, source_parent) {
-                    return sourceModel.data(sourceModel.index(source_row, 0, source_parent), ApplicationListModel.ApplicationCategoriesRole).indexOf("Game") !== -1;
-                }
-            }
-
-            currentIndex: 0
-            focus: visible && (appsView.currentViewUpwards === root.navigationUp)
-            onActiveFocusChanged: if (activeFocus)
-                launcherHomeColumn.currentSection = appGamesView
-            delegate: Delegates.AppDelegate {
-                property var modelData: typeof model !== "undefined" ? model : null
-            }
-
-            navigationUp: appsView.currentViewUpwards
             navigationDown: null
         }
+
+        // De oude rij van de voorraad-homescreen (alle apps met Categories=Game)
+        // is verwijderd: die heette ook "Spellen" en toonde onze drie tegels een
+        // tweede keer. Games van derden staan nu in "Applications".
     }
 }

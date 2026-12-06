@@ -6,8 +6,11 @@
 <title>Pinball</title>
 <!--
   CleanBigscreen pinball — één bestand, geen externe bestanden of internet.
-  Besturing: ← → flippers, Enter/Space lanceert het balletje, Esc sluit niets
-  (gebruik Meta/Home van de afstandsbediening om terug te gaan).
+  Besturing: ← → flippers, Enter/Space lanceert het balletje, N = nieuw spel.
+
+  Score: bumpers en targets vullen een multiplier (×1 … ×5) zolang je blijft
+  raken; alle vier de targets samen is JACKPOT. Bij 5 000 punten krijg je één
+  extra bal. Geluid komt uit de Web Audio API (geen samples, geen internet).
   SPDX-License-Identifier: MIT
 -->
 <style>
@@ -51,6 +54,9 @@ const FIELD = { x: 24, y: 24, w: 560, h: 852 };  // speelveld
 const PANEL = { x: 608, y: 24, w: 228, h: 852 }; // scorebord
 const R = 12;                                    // balstraal
 const GRAVITY = 1750;                            // px/s²
+const MAX_SPEED = 2600;
+const COMBO_TIME = 2.6;                          // seconden om de multiplier te houden
+const EXTRA_BALL_AT = 5000;
 
 const BUMPERS = [
   { x: 175, y: 300, r: 30, score: 100 },
@@ -66,8 +72,8 @@ const TARGETS = [                                // kleine blokjes tegen de wand
 
 // flippers: pivot, lengte, rusthoek en actieve hoek (radialen, 0 = rechts)
 const FLIPPERS = [
-  { pivot: { x: 205, y: 790 }, len: 95, rest: 0.42, up: -0.30, cur: 0.42, dir: 1, key: "ArrowLeft" },
-  { pivot: { x: 405, y: 790 }, len: 95, rest: Math.PI - 0.42, up: Math.PI + 0.30, cur: Math.PI - 0.42, dir: -1, key: "ArrowRight" },
+  { pivot: { x: 205, y: 790 }, len: 95, rest: 0.42, up: -0.30, cur: 0.42, omega: 0, key: "ArrowLeft" },
+  { pivot: { x: 405, y: 790 }, len: 95, rest: Math.PI - 0.42, up: Math.PI + 0.30, cur: Math.PI - 0.42, omega: 0, key: "ArrowRight" },
 ];
 
 // schuine onderkanten naar de drain
@@ -76,30 +82,130 @@ const SLANTS = [
   { a: { x: FIELD.x + FIELD.w, y: 690 }, b: { x: 395, y: 800 } },
 ];
 
+// slingshots: driehoekjes naast de flippers die de bal terugschieten
+const SLINGS = [
+  { a: { x: 62, y: 632 }, b: { x: 150, y: 706 }, score: 25 },
+  { a: { x: 546, y: 632 }, b: { x: 458, y: 706 }, score: 25 },
+];
+
+// palen in het middenveld
+const POSTS = [
+  { x: 240, y: 600, r: 9 },
+  { x: 370, y: 600, r: 9 },
+];
+
+// ------------------------------------------------------------- geluid -----
+const SFX = (() => {
+  let ac = null;
+  function c() {
+    if (!ac) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      try { ac = new AC(); } catch (e) { return null; }
+    }
+    if (ac.state === "suspended") ac.resume();
+    return ac;
+  }
+  function tone(f0, f1, dur, type, gain, when) {
+    const a = c(); if (!a) return;
+    const t0 = a.currentTime + (when || 0);
+    const o = a.createOscillator(), g = a.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(f0, t0);
+    if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t0 + dur);
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(gain, t0 + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    o.connect(g).connect(a.destination);
+    o.start(t0); o.stop(t0 + dur + 0.03);
+  }
+  function noise(dur, gain, cutoff, when) {
+    const a = c(); if (!a) return;
+    const n = Math.max(1, Math.floor(a.sampleRate * dur));
+    const buf = a.createBuffer(1, n, a.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n);
+    const s = a.createBufferSource(); s.buffer = buf;
+    const f = a.createBiquadFilter(); f.type = "lowpass"; f.frequency.value = cutoff;
+    const g = a.createGain(); g.gain.value = gain;
+    s.connect(f).connect(g).connect(a.destination);
+    s.start(a.currentTime + (when || 0));
+  }
+  return {
+    bumper(mult) { const f = 520 + mult * 70; tone(f, f * 0.7, 0.09, "square", 0.055); noise(0.03, 0.03, 1800); },
+    target(mult) { tone(880 + mult * 60, 1320 + mult * 60, 0.1, "triangle", 0.05); },
+    flipper() { noise(0.035, 0.06, 400); tone(140, 90, 0.05, "square", 0.03); },
+    sling() { tone(300, 700, 0.07, "sawtooth", 0.04); noise(0.03, 0.03, 900); },
+    launch() { noise(0.18, 0.05, 1400); tone(180, 520, 0.18, "sine", 0.05); },
+    drain() { tone(220, 60, 0.35, "sawtooth", 0.07); },
+    jackpot() { [523, 659, 784, 1046, 1318].forEach((f, i) => tone(f, f, 0.16, "triangle", 0.09, i * 0.08)); },
+    extra() { [659, 784, 1046].forEach((f, i) => tone(f, f, 0.2, "triangle", 0.08, i * 0.11)); },
+    over() { [392, 330, 262, 196].forEach((f, i) => tone(f, f, 0.3, "sawtooth", 0.05, i * 0.16)); },
+  };
+})();
+
 const state = {
   ball: { x: 305, y: 760, vx: 0, vy: 0, alive: false },
   score: 0, best: +(localStorage.getItem("cbs-pinball-best") || 0),
-  balls: 3, message: "Press Enter", flash: 0, t: 0,
+  balls: 3, message: T("Press Enter", "Druk op Enter"), messageT: 0,
+  mult: 1, hits: 0, comboLeft: 0,
+  extraGiven: false, flash: 0, shake: 0, t: 0,
+  trail: [], pops: [], still: 0, bump: 0,
 };
 
 function resetBall() {
   state.ball = { x: 305, y: 760, vx: 0, vy: 0, alive: false };
-  state.message = T("Press Enter", "Druk op Enter");
+  state.trail = [];
+  state.still = 0;
+  say(T("Press Enter", "Druk op Enter"));
+}
+
+function say(text) {
+  state.message = text;
+  state.messageT = 2.2;
 }
 
 function launch() {
   if (state.ball.alive) return;
   state.ball.alive = true;
-  state.ball.vx = (Math.random() - 0.5) * 260;
-  state.ball.vy = -1250;
-  state.message = "";
+  state.ball.vx = (Math.random() - 0.5) * 220;
+  state.ball.vy = -1720;
+  SFX.launch();
 }
 
 function newGame() {
   state.score = 0;
   state.balls = 3;
+  state.mult = 1;
+  state.hits = 0;
+  state.comboLeft = 0;
+  state.extraGiven = false;
+  state.pops = [];
   for (const t of TARGETS) t.hit = false;
   resetBall();
+}
+
+function addScore(base, x, y, hue) {
+  const gain = Math.round(base * state.mult);
+  state.score += gain;
+  state.pops.push({ x, y, text: `+${gain}`, hue: hue || 45, life: 0.9, max: 0.9 });
+  if (!state.extraGiven && state.score >= EXTRA_BALL_AT) {
+    state.extraGiven = true;
+    state.balls += 1;
+    say(T("EXTRA BALL!", "EXTRABAL!"));
+    SFX.extra();
+  }
+  return gain;
+}
+
+function bumpCombo() {
+  state.hits += 1;
+  state.comboLeft = COMBO_TIME;
+  const next = Math.min(5, 1 + Math.floor(state.hits / 3));
+  if (next > state.mult) {
+    state.mult = next;
+    say(`MULTIPLIER ×${state.mult}`);
+  }
 }
 
 // ------------------------------------------------------------- wiskunde ----
@@ -125,7 +231,7 @@ function bounceOffCircle(b, cx, cy, cr, boost) {
   return true;
 }
 
-function bounceOffSegment(b, ax, ay, bx, by, restitution = 0.78) {
+function bounceOffSegment(b, ax, ay, bx, by, restitution = 0.78, boost = 0) {
   const c = closestOnSegment(b.x, b.y, ax, ay, bx, by);
   const dx = b.x - c.x, dy = b.y - c.y;
   const d = Math.hypot(dx, dy);
@@ -135,6 +241,7 @@ function bounceOffSegment(b, ax, ay, bx, by, restitution = 0.78) {
   b.x += nx * overlap; b.y += ny * overlap;
   const vn = b.vx * nx + b.vy * ny;
   if (vn < 0) { b.vx -= (1 + restitution) * vn * nx; b.vy -= (1 + restitution) * vn * ny; }
+  if (boost) { b.vx += nx * boost; b.vy += ny * boost; }
   return true;
 }
 
@@ -159,24 +266,17 @@ function flipperTip(f) {
   return { x: f.pivot.x + Math.cos(f.cur) * f.len, y: f.pivot.y + Math.sin(f.cur) * f.len };
 }
 
-function update(dt) {
-  state.t += dt;
-  // flippers aansturen
-  for (const f of FLIPPERS) {
-    const target = keys.has(f.key) ? f.up : f.rest;
-    const before = f.cur;
-    const speed = 14 * dt * 1.9;
-    f.cur += Math.max(-speed, Math.min(speed, target - f.cur));
-    f.omega = (f.cur - before) / Math.max(dt, 1e-4);
-  }
-
+function physics(dt) {
   const b = state.ball;
-  if (!b.alive) return;
 
   b.vy += GRAVITY * dt;
   b.vx *= 0.999;
   b.x += b.vx * dt;
   b.y += b.vy * dt;
+
+  // snelheidsplafond: anders slaat de bal door muren heen
+  const sp = Math.hypot(b.vx, b.vy);
+  if (sp > MAX_SPEED) { b.vx *= MAX_SPEED / sp; b.vy *= MAX_SPEED / sp; }
 
   // wanden
   if (b.x - R < FIELD.x) { b.x = FIELD.x + R; b.vx = Math.abs(b.vx) * 0.86; }
@@ -186,17 +286,45 @@ function update(dt) {
   // bumpers
   for (const bm of BUMPERS) {
     if (bounceOffCircle(b, bm.x, bm.y, bm.r, 420)) {
-      state.score += bm.score;
-      state.flash = 0.18;
+      bumpCombo();
+      addScore(bm.score, bm.x, bm.y - bm.r - 14, 45);
+      state.flash = 0.14;
+      state.bump = bm.x;
+      SFX.bumper(state.mult);
     }
   }
 
   // targets
   for (const t of TARGETS) {
-    if (bounceOffRect(b, t) && !t.hit) {
-      t.hit = true;
-      state.score += t.score;
-      state.flash = 0.12;
+    if (bounceOffRect(b, t)) {
+      if (!t.hit) {
+        t.hit = true;
+        bumpCombo();
+        addScore(t.score, t.x + t.w / 2, t.y - 16, 190);
+        state.flash = 0.1;
+        SFX.target(state.mult);
+        if (TARGETS.every((x) => x.hit)) {
+          bumpCombo();
+          addScore(2000, 305, 150, 45);
+          say(`JACKPOT +${Math.round(2000 * state.mult)}`);
+          SFX.jackpot();
+          state.shake = 10;
+          for (const x of TARGETS) x.hit = false;
+        }
+      }
+    }
+  }
+
+  // palen
+  for (const p of POSTS) {
+    if (bounceOffCircle(b, p.x, p.y, p.r, 0)) { SFX.sling(); }
+  }
+
+  // slingshots
+  for (const s of SLINGS) {
+    if (bounceOffSegment(b, s.a.x, s.a.y, s.b.x, s.b.y, 0.6, 300)) {
+      addScore(s.score, (s.a.x + s.b.x) / 2, (s.a.y + s.b.y) / 2, 190);
+      SFX.sling();
     }
   }
 
@@ -218,20 +346,71 @@ function update(dt) {
       const vtip = Math.abs(f.omega) * f.len;
       b.vx += nx * vtip * 1.15;
       b.vy += ny * vtip * 1.15;
-      if (b.vy < -1400) b.vy = -1400;
     }
+  }
+
+  // nooit door de vloer van het veld
+  if (b.vy < -1600) b.vy = -1600;
+}
+
+function update(dt) {
+  state.t += dt;
+  state.flash = Math.max(0, state.flash - dt * 3);
+  state.shake = Math.max(0, state.shake - dt * 30);
+  if (state.messageT > 0) state.messageT -= dt;
+
+  for (const p of state.pops) p.life -= dt;
+  state.pops = state.pops.filter((p) => p.life > 0);
+
+  for (const f of FLIPPERS) {
+    const target = keys.has(f.key) ? f.up : f.rest;
+    const before = f.cur;
+    const speed = 14 * dt * 1.9;
+    f.cur += Math.max(-speed, Math.min(speed, target - f.cur));
+    f.omega = (f.cur - before) / Math.max(dt, 1e-4);
+  }
+
+  if (state.comboLeft > 0) {
+    state.comboLeft -= dt;
+    if (state.comboLeft <= 0) { state.mult = 1; state.hits = 0; }
+  }
+
+  const b = state.ball;
+  if (!b.alive) return;
+
+  // substappen: bij 2 600 px/s zou de bal anders door een bumper springen
+  const steps = Math.max(1, Math.ceil((Math.hypot(b.vx, b.vy) * dt) / 8));
+  for (let i = 0; i < steps; i++) physics(dt / steps);
+
+  state.trail.push({ x: b.x, y: b.y });
+  if (state.trail.length > 10) state.trail.shift();
+
+  // vastgelopen? (bal stil in een hoek) — zachtjes een duwtje
+  if (Math.hypot(b.vx, b.vy) < 40) {
+    state.still += dt;
+    if (state.still > 3) {
+      state.still = 0;
+      b.vx += (Math.random() - 0.5) * 700;
+      b.vy -= 500;
+      say(T("nudge", "duwtje"));
+    }
+  } else {
+    state.still = 0;
   }
 
   // drain
   if (b.y > FIELD.y + FIELD.h + 40) {
     state.balls -= 1;
+    state.shake = 8;
+    SFX.drain();
     if (state.balls <= 0) {
       state.ball.alive = false;
       if (state.score > state.best) {
         state.best = state.score;
         localStorage.setItem("cbs-pinball-best", String(state.best));
       }
-      state.message = T("Game over — Enter", "Afgelopen — Enter");
+      say(T("Game over — Enter", "Afgelopen — Enter"));
+      SFX.over();
     } else {
       resetBall();
     }
@@ -249,8 +428,216 @@ function roundRect(x, y, w, h, r) {
   ctx.closePath();
 }
 
+function drawFieldArt() {
+  // decoratieve banen en lichtbogen
+  ctx.strokeStyle = "#16263c"; ctx.lineWidth = 2;
+  for (let i = 0; i < 4; i++) {
+    ctx.beginPath();
+    ctx.arc(305, 300, 90 + i * 45, Math.PI * 0.15, Math.PI * 0.85, true);
+    ctx.stroke();
+  }
+
+  // middenring met het logo-idee (tv + play)
+  ctx.strokeStyle = "rgba(120,190,255,.10)"; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.arc(305, 470, 96, 0, Math.PI * 2); ctx.stroke();
+  ctx.strokeStyle = "rgba(120,190,255,.06)";
+  ctx.beginPath(); ctx.arc(305, 470, 78, 0, Math.PI * 2); ctx.stroke();
+
+  // gloed rond de bumpers
+  for (const bm of BUMPERS) {
+    const near = state.bump === bm.x ? Math.min(1, state.flash / 0.14) : 0;
+    if (near > 0) {
+      ctx.fillStyle = `rgba(255,209,102,${0.25 * near})`;
+      ctx.beginPath(); ctx.arc(bm.x, bm.y, bm.r + 26 * near, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+}
+
+function drawTargets() {
+  for (const t of TARGETS) {
+    ctx.fillStyle = t.hit ? "#1f2c3d" : "#39d0ff";
+    ctx.globalAlpha = t.hit ? 0.45 : 1;
+    roundRect(t.x, t.y, t.w, t.h, 4); ctx.fill();
+    ctx.globalAlpha = 1;
+    if (!t.hit) {
+      ctx.fillStyle = "rgba(255,255,255,.55)";
+      roundRect(t.x + 3, t.y + 3, t.w - 6, 3, 2); ctx.fill();
+    }
+  }
+}
+
+function drawBumpers() {
+  for (const bm of BUMPERS) {
+    const pulse = 1 + Math.sin(state.t * 4 + bm.x) * 0.03;
+    const rg = ctx.createRadialGradient(bm.x - 6, bm.y - 6, 4, bm.x, bm.y, bm.r * pulse);
+    rg.addColorStop(0, "#fff3c9");
+    rg.addColorStop(0.55, "#f0a63c");
+    rg.addColorStop(1, "#7a3f0c");
+    ctx.fillStyle = rg;
+    ctx.beginPath(); ctx.arc(bm.x, bm.y, bm.r * pulse, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "#ffd479"; ctx.lineWidth = 3; ctx.stroke();
+    ctx.fillStyle = "#1b1206"; ctx.font = "bold 15px system-ui"; ctx.textAlign = "center";
+    ctx.fillText(String(bm.score), bm.x, bm.y + 5);
+  }
+}
+
+function drawFlippersAndLanes() {
+  // schuine randen
+  ctx.strokeStyle = "#2b3f5c"; ctx.lineWidth = 8; ctx.lineCap = "round";
+  for (const s of SLANTS) {
+    ctx.beginPath(); ctx.moveTo(s.a.x, s.a.y); ctx.lineTo(s.b.x, s.b.y); ctx.stroke();
+  }
+
+  // slingshots als driehoekjes
+  ctx.lineJoin = "round";
+  for (const s of SLINGS) {
+    const mx = (s.a.x + s.b.x) / 2;
+    const my = (s.a.y + s.b.y) / 2;
+    const dx = s.b.x - s.a.x, dy = s.b.y - s.a.y;
+    const len = Math.hypot(dx, dy) || 1;
+    // loodrecht op de band, naar het midden van het veld toe
+    const nx = s.a.x < 305 ? dy / len : -dy / len;
+    const ny = s.a.x < 305 ? -dx / len : dx / len;
+    ctx.fillStyle = "#20344c";
+    ctx.strokeStyle = "#4a7ba8"; ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(s.a.x, s.a.y);
+    ctx.lineTo(s.b.x, s.b.y);
+    ctx.lineTo(mx + nx * 46, my + ny * 46);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+  }
+
+  // palen
+  for (const p of POSTS) {
+    ctx.fillStyle = "#9fd8ff";
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "#2c4a68"; ctx.lineWidth = 2; ctx.stroke();
+  }
+
+  for (const f of FLIPPERS) {
+    const tip = flipperTip(f);
+    ctx.strokeStyle = keys.has(f.key) ? "#ffd166" : "#7fe1ff";
+    ctx.lineWidth = 18; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(f.pivot.x, f.pivot.y); ctx.lineTo(tip.x, tip.y); ctx.stroke();
+    ctx.strokeStyle = "#0a1622"; ctx.lineWidth = 6;
+    ctx.beginPath(); ctx.moveTo(f.pivot.x, f.pivot.y); ctx.lineTo(tip.x, tip.y); ctx.stroke();
+  }
+}
+
+function drawBall() {
+  const b = state.ball;
+
+  for (let i = 0; i < state.trail.length; i++) {
+    const p = state.trail[i];
+    const a = (i / state.trail.length) * 0.28;
+    ctx.fillStyle = `rgba(190,225,255,${a})`;
+    ctx.beginPath(); ctx.arc(p.x, p.y, R * (0.4 + (i / state.trail.length) * 0.6), 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  if (b.alive) {
+    const bg = ctx.createRadialGradient(b.x - 4, b.y - 5, 1, b.x, b.y, R);
+    bg.addColorStop(0, "#ffffff");
+    bg.addColorStop(0.7, "#dbe9f8");
+    bg.addColorStop(1, "#8ea6c4");
+    ctx.fillStyle = bg;
+    ctx.beginPath(); ctx.arc(b.x, b.y, R, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "#dff1ff"; ctx.lineWidth = 1.5; ctx.stroke();
+  } else {
+    ctx.fillStyle = "#9fb3cc";
+    ctx.beginPath(); ctx.arc(b.x, b.y, R, 0, Math.PI * 2); ctx.fill();
+  }
+}
+
+function drawPops() {
+  for (const p of state.pops) {
+    const k = p.life / p.max;
+    ctx.textAlign = "center";
+    ctx.fillStyle = `hsla(${p.hue} 95% 65% / ${Math.min(1, k * 1.4)})`;
+    ctx.font = "800 22px system-ui";
+    ctx.fillText(p.text, p.x, p.y - (1 - k) * 40);
+  }
+}
+
+function drawPanel() {
+  ctx.fillStyle = "#0a111c";
+  roundRect(PANEL.x, PANEL.y, PANEL.w, PANEL.h, 26); ctx.fill();
+  ctx.strokeStyle = "#1f3350"; ctx.lineWidth = 4; ctx.stroke();
+
+  const L = PANEL.x + 26;
+
+  ctx.textAlign = "left";
+  ctx.fillStyle = "#5d7a9e"; ctx.font = "600 18px system-ui";
+  ctx.fillText("SCORE", L, PANEL.y + 52);
+  ctx.fillStyle = "#eaf3ff"; ctx.font = "800 50px system-ui";
+  ctx.fillText(String(state.score), L - 2, PANEL.y + 106);
+
+  ctx.fillStyle = "#5d7a9e"; ctx.font = "600 18px system-ui";
+  ctx.fillText("BEST", L, PANEL.y + 158);
+  ctx.fillStyle = "#9fd8ff"; ctx.font = "700 30px system-ui";
+  ctx.fillText(String(state.best), L - 2, PANEL.y + 194);
+
+  // multiplier met een balkje dat leegloopt
+  ctx.fillStyle = "#5d7a9e"; ctx.font = "600 18px system-ui";
+  ctx.fillText(T("MULTIPLIER", "MULTIPLIER"), L, PANEL.y + 246);
+  ctx.fillStyle = state.mult > 1 ? "#ffd166" : "#4d6684";
+  ctx.font = "800 34px system-ui";
+  ctx.fillText(`×${state.mult}`, L - 2, PANEL.y + 284);
+
+  const bw = PANEL.w - 52;
+  ctx.fillStyle = "rgba(255,255,255,.09)";
+  roundRect(L, PANEL.y + 296, bw, 8, 4); ctx.fill();
+  if (state.mult > 1) {
+    ctx.fillStyle = "#ffd166";
+    roundRect(L, PANEL.y + 296, bw * Math.max(0, state.comboLeft / COMBO_TIME), 8, 4); ctx.fill();
+  }
+
+  // jackpot-voortgang
+  const done = TARGETS.filter((t) => t.hit).length;
+  ctx.fillStyle = "#5d7a9e"; ctx.font = "600 18px system-ui";
+  ctx.fillText("JACKPOT", L, PANEL.y + 344);
+  for (let i = 0; i < TARGETS.length; i++) {
+    const x = L + i * 34;
+    ctx.fillStyle = i < done ? "#39d0ff" : "#1b2839";
+    roundRect(x, PANEL.y + 356, 26, 12, 4); ctx.fill();
+  }
+
+  ctx.fillStyle = "#5d7a9e"; ctx.font = "600 18px system-ui";
+  ctx.fillText(T("BALLS", "BALLEN"), L, PANEL.y + 410);
+  for (let i = 0; i < Math.min(state.balls, 6); i++) {
+    ctx.beginPath();
+    ctx.arc(L + 12 + i * 34, PANEL.y + 446, 12, 0, Math.PI * 2);
+    ctx.fillStyle = i === 0 ? "#ffffff" : "#dff1ff"; ctx.fill();
+  }
+
+  if (state.balls <= 0) {
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#ff9aa2"; ctx.font = "700 20px system-ui";
+    ctx.fillText(T("GAME OVER", "AFGELOPEN"), PANEL.x + PANEL.w / 2, PANEL.y + 520);
+    ctx.fillStyle = "#9fd8ff"; ctx.font = "600 17px system-ui";
+    ctx.fillText(T("Enter = new game", "Enter = nieuw spel"), PANEL.x + PANEL.w / 2, PANEL.y + 546);
+  } else if (state.message) {
+    ctx.textAlign = "center";
+    ctx.fillStyle = "rgba(255,209,102,.10)";
+    roundRect(PANEL.x + 14, PANEL.y + 490, PANEL.w - 28, 74, 14); ctx.fill();
+    ctx.fillStyle = "#ffd166"; ctx.font = "700 21px system-ui";
+    ctx.fillText(state.message, PANEL.x + PANEL.w / 2, PANEL.y + 534);
+  }
+
+  // mini-legenda onderaan
+  ctx.textAlign = "left";
+  ctx.fillStyle = "#3f5573"; ctx.font = "600 14px system-ui";
+  ctx.fillText(T("hit everything, keep the", "raak alles, houd de"), L, PANEL.y + PANEL.h - 60);
+  ctx.fillText(T("multiplier alive", "multiplier in leven"), L, PANEL.y + PANEL.h - 40);
+}
+
 function draw() {
   ctx.clearRect(0, 0, cv.width, cv.height);
+
+  ctx.save();
+  if (state.shake > 0.2) {
+    ctx.translate((Math.random() - 0.5) * state.shake, (Math.random() - 0.5) * state.shake);
+  }
 
   // speelveld
   const g = ctx.createLinearGradient(0, FIELD.y, 0, FIELD.y + FIELD.h);
@@ -262,98 +649,27 @@ function draw() {
   ctx.fill();
   ctx.strokeStyle = "#1f3350"; ctx.lineWidth = 4; ctx.stroke();
 
-  // decoratieve banen
-  ctx.strokeStyle = "#16263c"; ctx.lineWidth = 2;
-  for (let i = 0; i < 4; i++) {
-    ctx.beginPath();
-    ctx.arc(305, 300, 90 + i * 45, Math.PI * 0.15, Math.PI * 0.85, true);
-    ctx.stroke();
+  if (state.flash > 0) {
+    ctx.fillStyle = `rgba(255,240,200,${state.flash * 0.25})`;
+    roundRect(FIELD.x, FIELD.y, FIELD.w, FIELD.h, 26);
+    ctx.fill();
   }
 
-  // targets
-  for (const t of TARGETS) {
-    ctx.fillStyle = t.hit ? "#243447" : "#39d0ff";
-    ctx.globalAlpha = t.hit ? 0.5 : 1;
-    roundRect(t.x, t.y, t.w, t.h, 4); ctx.fill();
-    ctx.globalAlpha = 1;
-  }
+  drawFieldArt();
+  drawTargets();
+  drawBumpers();
+  drawFlippersAndLanes();
+  drawBall();
+  drawPops();
 
-  // bumpers
-  for (const bm of BUMPERS) {
-    const pulse = 1 + Math.sin(state.t * 4 + bm.x) * 0.03;
-    const rg = ctx.createRadialGradient(bm.x, bm.y, 4, bm.x, bm.y, bm.r * pulse);
-    rg.addColorStop(0, "#ffe9a8");
-    rg.addColorStop(0.5, "#f0a63c");
-    rg.addColorStop(1, "#8a4a12");
-    ctx.fillStyle = rg;
-    ctx.beginPath(); ctx.arc(bm.x, bm.y, bm.r * pulse, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = "#ffd479"; ctx.lineWidth = 3; ctx.stroke();
-    ctx.fillStyle = "#1b1206"; ctx.font = "bold 16px system-ui"; ctx.textAlign = "center";
-    ctx.fillText(String(bm.score), bm.x, bm.y + 6);
-  }
-
-  // schuine randen
-  ctx.strokeStyle = "#2b3f5c"; ctx.lineWidth = 8; ctx.lineCap = "round";
-  for (const s of SLANTS) {
-    ctx.beginPath(); ctx.moveTo(s.a.x, s.a.y); ctx.lineTo(s.b.x, s.b.y); ctx.stroke();
-  }
-
-  // flippers
-  for (const f of FLIPPERS) {
-    const tip = flipperTip(f);
-    ctx.strokeStyle = keys.has(f.key) ? "#ffd166" : "#7fe1ff";
-    ctx.lineWidth = 18; ctx.lineCap = "round";
-    ctx.beginPath(); ctx.moveTo(f.pivot.x, f.pivot.y); ctx.lineTo(tip.x, tip.y); ctx.stroke();
-    ctx.strokeStyle = "#0a1622"; ctx.lineWidth = 6;
-    ctx.beginPath(); ctx.moveTo(f.pivot.x, f.pivot.y); ctx.lineTo(tip.x, tip.y); ctx.stroke();
-  }
-
-  // bal
-  const b = state.ball;
-  if (b.alive) {
-    const bg = ctx.createRadialGradient(b.x - 4, b.y - 4, 1, b.x, b.y, R);
-    bg.addColorStop(0, "#ffffff");
-    bg.addColorStop(1, "#8ea6c4");
-    ctx.fillStyle = bg;
-    ctx.beginPath(); ctx.arc(b.x, b.y, R, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = "#dff1ff"; ctx.lineWidth = 1.5; ctx.stroke();
-  } else {
-    ctx.fillStyle = "#9fb3cc";
-    ctx.beginPath(); ctx.arc(b.x, b.y, R, 0, Math.PI * 2); ctx.fill();
-  }
-
-  // scorebord
-  ctx.fillStyle = "#0a111c";
-  roundRect(PANEL.x, PANEL.y, PANEL.w, PANEL.h, 26); ctx.fill();
-  ctx.strokeStyle = "#1f3350"; ctx.lineWidth = 4; ctx.stroke();
-
-  ctx.textAlign = "left";
-  ctx.fillStyle = "#5d7a9e";
-  ctx.font = "600 18px system-ui";
-  ctx.fillText("SCORE", PANEL.x + 26, PANEL.y + 52);
-  ctx.fillStyle = "#eaf3ff"; ctx.font = "800 52px system-ui";
-  ctx.fillText(String(state.score), PANEL.x + 24, PANEL.y + 108);
-
-  ctx.fillStyle = "#5d7a9e"; ctx.font = "600 18px system-ui";
-  ctx.fillText("BEST", PANEL.x + 26, PANEL.y + 176);
-  ctx.fillStyle = "#9fd8ff"; ctx.font = "700 32px system-ui";
-  ctx.fillText(String(state.best), PANEL.x + 24, PANEL.y + 214);
-
-  ctx.fillStyle = "#5d7a9e"; ctx.font = "600 18px system-ui";
-  ctx.fillText(T("BALLS", "BALLEN"), PANEL.x + 26, PANEL.y + 282);
-  for (let i = 0; i < state.balls; i++) {
-    ctx.beginPath();
-    ctx.arc(PANEL.x + 40 + i * 40, PANEL.y + 322, 13, 0, Math.PI * 2);
-    ctx.fillStyle = "#dff1ff"; ctx.fill();
-  }
-
-  if (state.message) {
+  if (state.ball.alive || state.balls > 0) {
     ctx.textAlign = "center";
-    ctx.fillStyle = "rgba(6,10,18,.78)";
-    roundRect(PANEL.x + 14, PANEL.y + 420, PANEL.w - 28, 92, 14); ctx.fill();
-    ctx.fillStyle = "#ffd166"; ctx.font = "700 24px system-ui";
-    ctx.fillText(state.message, PANEL.x + PANEL.w / 2, PANEL.y + 476);
+    ctx.fillStyle = "rgba(159,216,255,.20)"; ctx.font = "700 15px system-ui";
+    ctx.fillText("C L E A N   B I G S C R E E N", 305, FIELD.y + 46);
   }
+
+  drawPanel();
+  ctx.restore();
 }
 
 // ---------------------------------------------------------------- loop -----
@@ -368,9 +684,13 @@ function frame(now) {
 
 addEventListener("keydown", (e) => {
   if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", " ", "Enter"].includes(e.key)) e.preventDefault();
+  if (e.repeat) return;
   keys.add(e.key);
+
+  if (e.key === "ArrowLeft" || e.key === "ArrowRight") SFX.flipper();
+
   if (e.key === "Enter" || e.key === " ") {
-    if (state.balls <= 0 || state.message.startsWith("Game over")) newGame();
+    if (state.balls <= 0) newGame();
     else launch();
   }
   if (e.key === "n" || e.key === "N") newGame();
