@@ -75,8 +75,8 @@ const BUMPERS = [
   { x: 435, y: 300, r: 30, score: 100 },
 ];
 const TARGETS = [                                // kleine blokjes tegen de wand
-  { x: 60,  y: 150, w: 70, h: 12, score: 50, hit: false },
-  { x: 500, y: 150, w: 70, h: 12, score: 50, hit: false },
+  { x: 64,  y: 118, w: 74, h: 12, score: 50, hit: false },
+  { x: 498, y: 118, w: 74, h: 12, score: 50, hit: false },
   { x: 60,  y: 470, w: 60, h: 12, score: 50, hit: false },
   { x: 510, y: 470, w: 60, h: 12, score: 50, hit: false },
 ];
@@ -159,7 +159,7 @@ const SFX = (() => {
 })();
 
 const state = {
-  ball: { x: 305, y: 760, vx: 0, vy: 0, alive: false },
+  ball: { x: 305, y: 800, vx: 0, vy: 0, alive: false },
   score: 0, best: +(localStorage.getItem("cbs-pinball-best") || 0),
   balls: 3, message: T("Press Enter", "Druk op Enter"), messageT: 0,
   mult: 1, hits: 0, comboLeft: 0,
@@ -169,7 +169,7 @@ const state = {
 };
 
 function resetBall() {
-  state.ball = { x: 305, y: 760, vx: 0, vy: 0, alive: false };
+  state.ball = { x: 305, y: 800, vx: 0, vy: 0, alive: false };
   state.trail = [];
   state.still = 0;
   say(T("Hold Enter to charge", "Houd Enter vast om te laden"));
@@ -444,109 +444,532 @@ function update(dt) {
 }
 
 // ---------------------------------------------------------------- teken ----
-function roundRect(x, y, w, h, r) {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + w, y, x + w, y + h, r);
-  ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r);
-  ctx.arcTo(x, y, x + w, y, r);
-  ctx.closePath();
+function rrect(g, x, y, w, h, r) {
+  g.beginPath();
+  g.moveTo(x + r, y);
+  g.arcTo(x + w, y, x + w, y + h, r);
+  g.arcTo(x + w, y + h, x, y + h, r);
+  g.arcTo(x, y + h, x, y, r);
+  g.arcTo(x, y, x + w, y, r);
+  g.closePath();
+}
+function roundRect(x, y, w, h, r) { rrect(ctx, x, y, w, h, r); }
+
+function newCanvas(w, h) {
+  if (typeof document.createElement !== "function") return null;
+  const c = document.createElement("canvas");
+  if (!c || typeof c.getContext !== "function") return null;
+  c.width = w; c.height = h;
+  return c;
 }
 
-function drawFieldArt() {
-  // decoratieve banen en lichtbogen
-  ctx.strokeStyle = "#16263c"; ctx.lineWidth = 2;
-  for (let i = 0; i < 4; i++) {
-    ctx.beginPath();
-    ctx.arc(305, 300, 90 + i * 45, Math.PI * 0.15, Math.PI * 0.85, true);
-    ctx.stroke();
+function line(a, b) {
+  ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+}
+
+// Verchroomde buis: gradient loodrecht op de lijn, donker-metaal-metaal-donker.
+// Zo lijken de randen en de flippers op gepolijst staal in plaats van lijntjes.
+function metalLine(a, b, w, tint) {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const len = Math.hypot(dx, dy) || 1;
+  const nx = -dy / len, ny = dx / len;
+  const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+
+  ctx.strokeStyle = "rgba(3,7,12,.85)";
+  ctx.lineWidth = w + 4;
+  line(a, b);
+
+  const g = ctx.createLinearGradient(mx - nx * w / 2, my - ny * w / 2,
+                                     mx + nx * w / 2, my + ny * w / 2);
+  g.addColorStop(0, "#2b3a4b");
+  g.addColorStop(0.32, tint || "#cfe3f6");
+  g.addColorStop(0.55, tint || "#8aa6c2");
+  g.addColorStop(1, "#141d28");
+  ctx.strokeStyle = g;
+  ctx.lineWidth = w;
+  line(a, b);
+}
+
+// ------------------------------------------------------- vaste tafeltekening
+// Alles wat nooit verandert (hout, verf, banen, lampjes in de achtergrond)
+// staat één keer op een eigen canvas; per frame is dat één drawImage.
+let fieldArt = null, panelArt = null;
+
+const TABLE = {
+  deep: "#0a1226",
+  paint1: "#152a4d",
+  paint2: "#2a1740",
+  gold: "#ffd166",
+};
+
+function paintField(g) {
+  g.save();
+  rrect(g, FIELD.x, FIELD.y, FIELD.w, FIELD.h, 26);
+  g.clip();
+
+  // ondergrond: diep marineblauw met een warme gloed bovenin
+  const base = g.createLinearGradient(FIELD.x, FIELD.y, FIELD.x + FIELD.w * 0.3, FIELD.y + FIELD.h);
+  base.addColorStop(0, "#172b4e");
+  base.addColorStop(0.45, "#101d38");
+  base.addColorStop(1, "#070d1c");
+  g.fillStyle = base;
+  g.fillRect(FIELD.x, FIELD.y, FIELD.w, FIELD.h);
+
+  const warm = g.createRadialGradient(305, 120, 20, 305, 120, 460);
+  warm.addColorStop(0, "rgba(255,180,90,.20)");
+  warm.addColorStop(0.5, "rgba(255,120,60,.07)");
+  warm.addColorStop(1, "rgba(255,120,60,0)");
+  g.fillStyle = warm;
+  g.fillRect(FIELD.x, FIELD.y, FIELD.w, FIELD.h);
+
+  // geschilderde bogen bovenin
+  g.lineWidth = 2;
+  for (let i = 0; i < 5; i++) {
+    g.strokeStyle = `rgba(126,200,255,${0.10 - i * 0.015})`;
+    g.beginPath();
+    g.arc(305, 150, 120 + i * 40, Math.PI * 1.12, Math.PI * 1.88);
+    g.stroke();
   }
 
-  // middenring met het logo-idee (tv + play)
-  ctx.strokeStyle = "rgba(120,190,255,.10)"; ctx.lineWidth = 3;
-  ctx.beginPath(); ctx.arc(305, 470, 96, 0, Math.PI * 2); ctx.stroke();
-  ctx.strokeStyle = "rgba(120,190,255,.06)";
-  ctx.beginPath(); ctx.arc(305, 470, 78, 0, Math.PI * 2); ctx.stroke();
+  // diagonale arcering in de hoeken
+  g.strokeStyle = "rgba(255,255,255,.035)";
+  g.lineWidth = 6;
+  for (let i = 0; i < 9; i++) {
+    g.beginPath();
+    g.moveTo(FIELD.x + i * 26, FIELD.y + FIELD.h);
+    g.lineTo(FIELD.x + i * 26 + 120, FIELD.y + FIELD.h - 150);
+    g.stroke();
+  }
 
-  // gloed rond de bumpers
-  for (const bm of BUMPERS) {
-    const near = state.bump === bm.x ? Math.min(1, state.flash / 0.14) : 0;
-    if (near > 0) {
-      ctx.fillStyle = `rgba(255,209,102,${0.25 * near})`;
-      ctx.beginPath(); ctx.arc(bm.x, bm.y, bm.r + 26 * near, 0, Math.PI * 2); ctx.fill();
+  // groot embleem in het midden: ringen met een play-driehoek
+  const cx = 305, cy = 470;
+  const ring = g.createRadialGradient(cx, cy, 30, cx, cy, 150);
+  ring.addColorStop(0, "rgba(126,200,255,.10)");
+  ring.addColorStop(1, "rgba(126,200,255,0)");
+  g.fillStyle = ring;
+  g.beginPath(); g.arc(cx, cy, 150, 0, Math.PI * 2); g.fill();
+
+  g.strokeStyle = "rgba(140,210,255,.16)"; g.lineWidth = 3;
+  g.beginPath(); g.arc(cx, cy, 100, 0, Math.PI * 2); g.stroke();
+  g.strokeStyle = "rgba(255,209,102,.20)"; g.lineWidth = 2;
+  g.beginPath(); g.arc(cx, cy, 84, 0, Math.PI * 2); g.stroke();
+  g.strokeStyle = "rgba(140,210,255,.10)"; g.lineWidth = 1;
+  for (let i = 0; i < 24; i++) {
+    const a = (i / 24) * Math.PI * 2;
+    g.beginPath();
+    g.moveTo(cx + Math.cos(a) * 86, cy + Math.sin(a) * 86);
+    g.lineTo(cx + Math.cos(a) * 98, cy + Math.sin(a) * 98);
+    g.stroke();
+  }
+
+  g.fillStyle = "rgba(255,255,255,.10)";
+  g.beginPath();
+  g.moveTo(cx - 16, cy - 22);
+  g.lineTo(cx + 26, cy);
+  g.lineTo(cx - 16, cy + 22);
+  g.closePath(); g.fill();
+
+  // sterren/flitsen als verfdecor
+  g.fillStyle = "rgba(255,255,255,.05)";
+  for (const [sx, sy, r] of [[120, 380, 3], [470, 340, 2.4], [180, 620, 2],
+                             [430, 640, 3], [90, 250, 2], [520, 600, 2.2]]) {
+    g.beginPath();
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2;
+      g.lineTo(sx + Math.cos(a) * r * 2.2, sy + Math.sin(a) * r * 2.2);
+      g.lineTo(sx + Math.cos(a + 0.78) * r, sy + Math.sin(a + 0.78) * r);
+    }
+    g.closePath(); g.fill();
+  }
+
+  // banen bovenin met pijlen (waar de bal uit de goot binnenkomt)
+  for (const lx of [200, 305, 410]) {
+    g.strokeStyle = "rgba(140,210,255,.12)"; g.lineWidth = 3;
+    g.beginPath(); g.moveTo(lx, FIELD.y + 96); g.lineTo(lx, FIELD.y + 176); g.stroke();
+    g.fillStyle = "rgba(140,210,255,.16)";
+    g.beginPath();
+    g.moveTo(lx - 8, FIELD.y + 176); g.lineTo(lx + 8, FIELD.y + 176);
+    g.lineTo(lx, FIELD.y + 160);
+    g.closePath(); g.fill();
+  }
+
+  // titelboog bovenin
+  g.fillStyle = "rgba(159,216,255,.34)";
+  g.font = "800 15px system-ui";
+  g.textAlign = "center";
+  g.fillText("C L E A N   B I G S C R E E N", 305, FIELD.y + 46);
+
+  // spinner tussen de palen: gestreept plaatje dat de bal laat draaien
+  g.save();
+  g.translate(305, 600);
+  g.fillStyle = "rgba(10,18,30,.75)";
+  g.fillRect(-42, -16, 84, 32);
+  g.strokeStyle = "rgba(160,210,255,.25)"; g.lineWidth = 1.5;
+  g.strokeRect(-42, -16, 84, 32);
+  for (let i = -3; i <= 3; i++) {
+    g.fillStyle = i % 2 ? "rgba(255,209,102,.16)" : "rgba(126,200,255,.16)";
+    g.fillRect(i * 12 - 4, -12, 8, 24);
+  }
+  g.restore();
+
+  // pijlen op de vloer naar de flippers
+  g.fillStyle = "rgba(140,210,255,.14)";
+  for (const ax of [200, 305, 410]) {
+    g.beginPath();
+    g.moveTo(ax - 12, 700); g.lineTo(ax + 12, 700); g.lineTo(ax, 726);
+    g.closePath(); g.fill();
+  }
+
+  // lichtpoelen bij de flippers
+  for (const [px, py, pr] of [[150, 720, 130], [460, 720, 130], [305, 300, 190]]) {
+    const lg = g.createRadialGradient(px, py, 10, px, py, pr);
+    lg.addColorStop(0, "rgba(180,225,255,.10)");
+    lg.addColorStop(1, "rgba(180,225,255,0)");
+    g.fillStyle = lg;
+    g.beginPath(); g.arc(px, py, pr, 0, Math.PI * 2); g.fill();
+  }
+
+  // fijn stippatroon tegen het "plastic" van de tafel
+  g.fillStyle = "rgba(255,255,255,.05)";
+  for (let y = FIELD.y + 30; y < FIELD.y + FIELD.h; y += 24) {
+    for (let x = FIELD.x + 18; x < FIELD.x + FIELD.w; x += 24) {
+      g.beginPath(); g.arc(x + ((y / 24) % 2) * 12, y, 0.9, 0, Math.PI * 2); g.fill();
     }
   }
+
+  // vignet
+  const vig = g.createRadialGradient(305, 460, 180, 305, 480, 520);
+  vig.addColorStop(0, "rgba(0,0,0,0)");
+  vig.addColorStop(1, "rgba(0,0,0,.45)");
+  g.fillStyle = vig;
+  g.fillRect(FIELD.x, FIELD.y, FIELD.w, FIELD.h);
+  g.restore();
 }
 
+function paintPanel(g) {
+  const x = PANEL.x, y = PANEL.y, w = PANEL.w, h = PANEL.h;
+  const bg = g.createLinearGradient(x, y, x, y + h);
+  bg.addColorStop(0, "#0d1a2b");
+  bg.addColorStop(1, "#060b13");
+  g.fillStyle = bg;
+  rrect(g, x, y, w, h, 24); g.fill();
+  g.strokeStyle = "rgba(140,200,255,.20)"; g.lineWidth = 2;
+  rrect(g, x, y, w, h, 24); g.stroke();
+
+  // achterglas met een dot-matrix scherm bovenin
+  g.fillStyle = "rgba(2,6,10,.9)";
+  rrect(g, x + 14, y + 14, w - 28, 92, 14); g.fill();
+  g.strokeStyle = "rgba(255,180,80,.22)"; g.lineWidth = 1.5;
+  rrect(g, x + 14, y + 14, w - 28, 92, 14); g.stroke();
+  g.fillStyle = "rgba(255,170,60,.10)";
+  for (let i = 0; i < 40; i++) {
+    g.fillRect(x + 16, y + 16 + i * 2.2, w - 32, 1);
+  }
+  g.fillStyle = "rgba(255,196,110,.75)";
+  g.font = "800 15px monospace";
+  g.textAlign = "center";
+  g.fillText("PINBALL", x + w / 2, y + 42);
+  g.fillStyle = "rgba(255,170,70,.35)";
+  g.font = "600 11px monospace";
+  g.fillText("CLEAN BIGSCREEN", x + w / 2, y + 62);
+
+  // schroefjes
+  g.fillStyle = "rgba(200,225,255,.22)";
+  for (const [sx, sy] of [[x + 20, y + h - 18], [x + w - 20, y + h - 18]]) {
+    g.beginPath(); g.arc(sx, sy, 3, 0, Math.PI * 2); g.fill();
+  }
+}
+
+function buildArt() {
+  fieldArt = newCanvas(FIELD.w, FIELD.h);
+  if (fieldArt) {
+    const g = fieldArt.getContext("2d");
+    g.translate(-FIELD.x, -FIELD.y);
+    paintField(g);
+  }
+  panelArt = newCanvas(PANEL.w, PANEL.h);
+  if (panelArt) {
+    const g = panelArt.getContext("2d");
+    g.translate(-PANEL.x, -PANEL.y);
+    paintPanel(g);
+  }
+}
+
+function drawCabinet() {
+  // houten kast rond het speelveld
+  const cg = ctx.createLinearGradient(0, FIELD.y, 0, FIELD.y + FIELD.h);
+  cg.addColorStop(0, "#20303f");
+  cg.addColorStop(0.5, "#16232f");
+  cg.addColorStop(1, "#0b121a");
+  ctx.fillStyle = cg;
+  roundRect(FIELD.x - 10, FIELD.y - 10, FIELD.w + 20, FIELD.h + 20, 26);
+  ctx.fill();
+  ctx.strokeStyle = "rgba(180,220,255,.16)"; ctx.lineWidth = 2;
+  roundRect(FIELD.x - 10, FIELD.y - 10, FIELD.w + 20, FIELD.h + 20, 26);
+  ctx.stroke();
+
+  if (!fieldArt) {
+    paintField(ctx);
+  } else {
+    ctx.drawImage(fieldArt, FIELD.x, FIELD.y);
+  }
+}
+
+// ------------------------------------------------------------- de lampen ----
+function insert(x, y, w, h, on, hue) {
+  ctx.fillStyle = on ? `hsla(${hue} 95% 62% / .85)` : "rgba(255,255,255,.07)";
+  roundRect(x, y, w, h, Math.min(w, h) / 2);
+  ctx.fill();
+  if (on) {
+    ctx.shadowColor = `hsla(${hue} 95% 62% / .8)`;
+    ctx.shadowBlur = 12;
+    roundRect(x, y, w, h, Math.min(w, h) / 2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+  }
+  ctx.strokeStyle = "rgba(255,255,255,.18)"; ctx.lineWidth = 1;
+  roundRect(x, y, w, h, Math.min(w, h) / 2);
+  ctx.stroke();
+}
+
+const BUMPER_SKIN = [
+  { hi: "#ffd9b0", mid: "#ff8a4c", lo: "#8f3210", lamp: 26 },
+  { hi: "#ffe9b8", mid: "#ffc44d", lo: "#8a5c07", lamp: 44 },
+  { hi: "#cfeaff", mid: "#66b8ee", lo: "#14496e", lamp: 200 },
+];
+
 function drawTargets() {
+  // metalen rekje achter elk paar targets
   for (const t of TARGETS) {
-    ctx.fillStyle = t.hit ? "#1f2c3d" : "#39d0ff";
-    ctx.globalAlpha = t.hit ? 0.45 : 1;
+    ctx.fillStyle = "rgba(8,14,22,.55)";
+    roundRect(t.x - 8, t.y - 6, t.w + 16, t.h + 16, 6); ctx.fill();
+    ctx.strokeStyle = "rgba(160,200,240,.22)"; ctx.lineWidth = 1.5;
+    roundRect(t.x - 8, t.y - 6, t.w + 16, t.h + 16, 6); ctx.stroke();
+  }
+  for (const t of TARGETS) {
+    // houdertje
+    ctx.fillStyle = "rgba(0,0,0,.35)";
+    roundRect(t.x - 3, t.y + t.h - 2, t.w + 6, 8, 3); ctx.fill();
+
+    const g = ctx.createLinearGradient(t.x, t.y, t.x, t.y + t.h);
+    if (t.hit) {
+      g.addColorStop(0, "#243043");
+      g.addColorStop(1, "#161f2c");
+    } else {
+      g.addColorStop(0, "#9be8ff");
+      g.addColorStop(0.5, "#39c3f5");
+      g.addColorStop(1, "#106c95");
+    }
+    ctx.fillStyle = g;
     roundRect(t.x, t.y, t.w, t.h, 4); ctx.fill();
-    ctx.globalAlpha = 1;
+    ctx.strokeStyle = t.hit ? "rgba(255,255,255,.14)" : "rgba(255,255,255,.55)";
+    ctx.lineWidth = 1.4;
+    roundRect(t.x, t.y, t.w, t.h, 4); ctx.stroke();
+
     if (!t.hit) {
-      ctx.fillStyle = "rgba(255,255,255,.55)";
-      roundRect(t.x + 3, t.y + 3, t.w - 6, 3, 2); ctx.fill();
+      ctx.fillStyle = "rgba(255,255,255,.65)";
+      roundRect(t.x + 4, t.y + 2.5, t.w - 8, 2.5, 2); ctx.fill();
     }
   }
 }
 
 function drawBumpers() {
-  for (const bm of BUMPERS) {
-    const pulse = 1 + Math.sin(state.t * 4 + bm.x) * 0.03;
-    const rg = ctx.createRadialGradient(bm.x - 6, bm.y - 6, 4, bm.x, bm.y, bm.r * pulse);
-    rg.addColorStop(0, "#fff3c9");
-    rg.addColorStop(0.55, "#f0a63c");
-    rg.addColorStop(1, "#7a3f0c");
-    ctx.fillStyle = rg;
-    ctx.beginPath(); ctx.arc(bm.x, bm.y, bm.r * pulse, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = "#ffd479"; ctx.lineWidth = 3; ctx.stroke();
-    ctx.fillStyle = "#1b1206"; ctx.font = "bold 15px system-ui"; ctx.textAlign = "center";
+  BUMPERS.forEach((bm, i) => {
+    const skin = BUMPER_SKIN[i % BUMPER_SKIN.length];
+    const hit = state.bump === bm.x ? Math.min(1, state.flash / 0.14) : 0;
+    const r = bm.r;
+
+    // voetstuk
+    ctx.fillStyle = "rgba(0,0,0,.45)";
+    ctx.beginPath(); ctx.arc(bm.x + 3, bm.y + 5, r + 8, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#1a2636";
+    ctx.beginPath(); ctx.arc(bm.x, bm.y, r + 7, 0, Math.PI * 2); ctx.fill();
+
+    // gloed als hij geraakt is
+    if (hit > 0) {
+      const gl = ctx.createRadialGradient(bm.x, bm.y, r * 0.6, bm.x, bm.y, r + 54 * hit);
+      gl.addColorStop(0, `hsla(${skin.lamp} 100% 70% / ${0.5 * hit})`);
+      gl.addColorStop(1, `hsla(${skin.lamp} 100% 70% / 0)`);
+      ctx.fillStyle = gl;
+      ctx.beginPath(); ctx.arc(bm.x, bm.y, r + 54 * hit, 0, Math.PI * 2); ctx.fill();
+    }
+
+    // gekleurde romp
+    const body = ctx.createRadialGradient(bm.x - r * 0.35, bm.y - r * 0.45, r * 0.15,
+                                          bm.x, bm.y, r);
+    body.addColorStop(0, skin.hi);
+    body.addColorStop(0.45, skin.mid);
+    body.addColorStop(1, skin.lo);
+    ctx.fillStyle = body;
+    ctx.beginPath(); ctx.arc(bm.x, bm.y, r, 0, Math.PI * 2); ctx.fill();
+
+    // chroomring
+    const ring = ctx.createLinearGradient(bm.x - r, bm.y - r, bm.x + r, bm.y + r);
+    ring.addColorStop(0, "#eef7ff");
+    ring.addColorStop(0.45, "#7f9ab8");
+    ring.addColorStop(1, "#26313f");
+    ctx.strokeStyle = ring; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.arc(bm.x, bm.y, r - 1, 0, Math.PI * 2); ctx.stroke();
+
+    // plastic dopje met de score erop
+    const cap = ctx.createRadialGradient(bm.x - r * 0.22, bm.y - r * 0.28, r * 0.05,
+                                         bm.x, bm.y, r * 0.46);
+    cap.addColorStop(0, "#ffffff");
+    cap.addColorStop(0.55, "#f2f8ff");
+    cap.addColorStop(1, "#b8c9dc");
+    ctx.fillStyle = cap;
+    ctx.beginPath(); ctx.arc(bm.x, bm.y, r * 0.44, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "rgba(255,255,255,.75)"; ctx.lineWidth = 1;
+    ctx.stroke();
+
+    ctx.fillStyle = "#22303f";
+    ctx.font = "800 14px system-ui"; ctx.textAlign = "center";
     ctx.fillText(String(bm.score), bm.x, bm.y + 5);
+
+    // lampvoetjes rond de bumper
+    for (let k = 0; k < 8; k++) {
+      const a = (k / 8) * Math.PI * 2 + 0.2;
+      ctx.fillStyle = hit > 0.3 ? `hsla(${skin.lamp} 100% 72% / .95)` : "rgba(0,0,0,.45)";
+      ctx.beginPath();
+      ctx.arc(bm.x + Math.cos(a) * (r - 6), bm.y + Math.sin(a) * (r - 6), 2.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // kleine glans linksboven
+    ctx.fillStyle = "rgba(255,255,255,.75)";
+    ctx.beginPath();
+    ctx.ellipse(bm.x - r * 0.34, bm.y - r * 0.42, r * 0.16, r * 0.09, -0.6, 0, Math.PI * 2);
+    ctx.fill();
+  });
+}
+
+function drawRails() {
+  // chroomboog bovenin, zoals de metalen rand van een echte kast
+  const inset = 10;
+  const arc = () => {
+    ctx.beginPath();
+    ctx.moveTo(FIELD.x + inset + 4, FIELD.y + 216);
+    ctx.quadraticCurveTo(305, FIELD.y - 24, FIELD.x + FIELD.w - inset - 4, FIELD.y + 216);
+  };
+  ctx.lineCap = "round";
+  ctx.strokeStyle = "rgba(6,12,20,.95)"; ctx.lineWidth = 16; arc(); ctx.stroke();
+  ctx.strokeStyle = "#5f7791"; ctx.lineWidth = 11; arc(); ctx.stroke();
+  ctx.strokeStyle = "rgba(230,244,255,.85)"; ctx.lineWidth = 4; arc(); ctx.stroke();
+
+  // schroeven op de kastrand
+  ctx.fillStyle = "rgba(200,225,255,.20)";
+  for (const [sx, sy] of [[FIELD.x + 16, FIELD.y + 16], [FIELD.x + FIELD.w - 16, FIELD.y + 16],
+                          [FIELD.x + 16, FIELD.y + FIELD.h - 16],
+                          [FIELD.x + FIELD.w - 16, FIELD.y + FIELD.h - 16]]) {
+    ctx.beginPath(); ctx.arc(sx, sy, 3, 0, Math.PI * 2); ctx.fill();
   }
 }
 
-function drawFlippersAndLanes() {
-  // schuine randen
-  ctx.strokeStyle = "#2b3f5c"; ctx.lineWidth = 8; ctx.lineCap = "round";
-  for (const s of SLANTS) {
-    ctx.beginPath(); ctx.moveTo(s.a.x, s.a.y); ctx.lineTo(s.b.x, s.b.y); ctx.stroke();
+function drawLanes() {
+  drawRails();
+
+  // de schuine randen naar de drain: gepolijst staal
+  for (const s of SLANTS) metalLine(s.a, s.b, 15, "#e6f2ff");
+
+  // palen
+  for (const p of POSTS) {
+    ctx.fillStyle = "rgba(0,0,0,.4)";
+    ctx.beginPath(); ctx.arc(p.x + 2, p.y + 3, p.r, 0, Math.PI * 2); ctx.fill();
+    const g = ctx.createRadialGradient(p.x - 3, p.y - 3, 1, p.x, p.y, p.r);
+    g.addColorStop(0, "#ffffff");
+    g.addColorStop(0.5, "#a9c5de");
+    g.addColorStop(1, "#2b3a4b");
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
   }
 
-  // slingshots als driehoekjes
-  ctx.lineJoin = "round";
+  // slingshots: rubberen banden op een metalen frame
   for (const s of SLINGS) {
-    const mx = (s.a.x + s.b.x) / 2;
-    const my = (s.a.y + s.b.y) / 2;
+    const mx = (s.a.x + s.b.x) / 2, my = (s.a.y + s.b.y) / 2;
     const dx = s.b.x - s.a.x, dy = s.b.y - s.a.y;
     const len = Math.hypot(dx, dy) || 1;
-    // loodrecht op de band, naar het midden van het veld toe
     const nx = s.a.x < 305 ? dy / len : -dy / len;
     const ny = s.a.x < 305 ? -dx / len : dx / len;
-    ctx.fillStyle = "#20344c";
-    ctx.strokeStyle = "#4a7ba8"; ctx.lineWidth = 3;
+
     ctx.beginPath();
     ctx.moveTo(s.a.x, s.a.y);
     ctx.lineTo(s.b.x, s.b.y);
     ctx.lineTo(mx + nx * 46, my + ny * 46);
-    ctx.closePath(); ctx.fill(); ctx.stroke();
-  }
+    ctx.closePath();
+    const fg = ctx.createLinearGradient(mx, my, mx + nx * 46, my + ny * 46);
+    fg.addColorStop(0, "#2c3d52");
+    fg.addColorStop(1, "#16202c");
+    ctx.fillStyle = fg; ctx.fill();
+    ctx.strokeStyle = "rgba(170,215,255,.35)"; ctx.lineWidth = 2; ctx.stroke();
 
-  // palen
-  for (const p of POSTS) {
-    ctx.fillStyle = "#9fd8ff";
-    ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = "#2c4a68"; ctx.lineWidth = 2; ctx.stroke();
+    // rubber
+    ctx.strokeStyle = state.flash > 0.06 ? "#ff8a94" : "#e2545f";
+    ctx.lineWidth = 5;
+    ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(s.a.x, s.a.y); ctx.lineTo(s.b.x, s.b.y); ctx.stroke();
+    ctx.strokeStyle = "rgba(255,255,255,.35)"; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(s.a.x, s.a.y); ctx.lineTo(s.b.x, s.b.y); ctx.stroke();
   }
+}
 
+function drawFlippers() {
   for (const f of FLIPPERS) {
     const tip = flipperTip(f);
-    ctx.strokeStyle = keys.has(f.key) ? "#ffd166" : "#7fe1ff";
-    ctx.lineWidth = 18; ctx.lineCap = "round";
-    ctx.beginPath(); ctx.moveTo(f.pivot.x, f.pivot.y); ctx.lineTo(tip.x, tip.y); ctx.stroke();
-    ctx.strokeStyle = "#0a1622"; ctx.lineWidth = 6;
-    ctx.beginPath(); ctx.moveTo(f.pivot.x, f.pivot.y); ctx.lineTo(tip.x, tip.y); ctx.stroke();
+    const ang = Math.atan2(tip.y - f.pivot.y, tip.x - f.pivot.x);
+    const nx = -Math.sin(ang), ny = Math.cos(ang);
+    const w0 = 13, w1 = 6.5;
+    const px = f.pivot.x, py = f.pivot.y;
+    const tx = tip.x, ty = tip.y;
+
+    // schaduw
+    ctx.save();
+    ctx.translate(3, 5);
+    ctx.fillStyle = "rgba(0,0,0,.4)";
+    ctx.beginPath();
+    ctx.moveTo(px + nx * w0, py + ny * w0);
+    ctx.lineTo(tx + nx * w1, ty + ny * w1);
+    ctx.lineTo(tx - nx * w1, ty - ny * w1);
+    ctx.lineTo(px - nx * w0, py - ny * w0);
+    ctx.closePath(); ctx.fill();
+    ctx.restore();
+
+    // lichaam
+    ctx.beginPath();
+    ctx.moveTo(px + nx * w0, py + ny * w0);
+    ctx.lineTo(tx + nx * w1, ty + ny * w1);
+    ctx.quadraticCurveTo(tx + Math.cos(ang) * w1 * 1.6, ty + Math.sin(ang) * w1 * 1.6,
+                         tx - nx * w1, ty - ny * w1);
+    ctx.lineTo(px - nx * w0, py - ny * w0);
+    ctx.quadraticCurveTo(px - Math.cos(ang) * w0 * 0.5, py - Math.sin(ang) * w0 * 0.5,
+                         px + nx * w0, py + ny * w0);
+    ctx.closePath();
+
+    const metal = ctx.createLinearGradient(px + nx * w0, py + ny * w0, px - nx * w0, py - ny * w0);
+    metal.addColorStop(0, "#e8f3ff");
+    metal.addColorStop(0.45, "#9fb6cd");
+    metal.addColorStop(1, "#243343");
+    ctx.fillStyle = metal;
+    ctx.fill();
+    ctx.strokeStyle = "rgba(6,12,20,.8)"; ctx.lineWidth = 2; ctx.stroke();
+
+    // rubberen rand aan de speelkant
+    ctx.strokeStyle = keys.has(f.key) ? "#ffd166" : "#ef6a5a";
+    ctx.lineWidth = 3.4;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(px + nx * w0 * 0.92, py + ny * w0 * 0.92);
+    ctx.lineTo(tx + nx * w1 * 0.9, ty + ny * w1 * 0.9);
+    ctx.stroke();
+
+    // as
+    const hub = ctx.createRadialGradient(px - 3, py - 3, 1, px, py, 9);
+    hub.addColorStop(0, "#ffffff");
+    hub.addColorStop(0.6, "#b7cadd");
+    hub.addColorStop(1, "#2b3a4b");
+    ctx.fillStyle = hub;
+    ctx.beginPath(); ctx.arc(px, py, 8, 0, Math.PI * 2); ctx.fill();
   }
 }
 
@@ -555,228 +978,314 @@ function drawBall() {
 
   for (let i = 0; i < state.trail.length; i++) {
     const p = state.trail[i];
-    const a = (i / state.trail.length) * 0.28;
-    ctx.fillStyle = `rgba(190,225,255,${a})`;
-    ctx.beginPath(); ctx.arc(p.x, p.y, R * (0.4 + (i / state.trail.length) * 0.6), 0, Math.PI * 2);
+    const k = i / state.trail.length;
+    ctx.fillStyle = `rgba(190,225,255,${k * 0.20})`;
+    ctx.beginPath(); ctx.arc(p.x, p.y, R * (0.45 + k * 0.55), 0, Math.PI * 2);
     ctx.fill();
   }
 
-  if (b.alive) {
-    const bg = ctx.createRadialGradient(b.x - 4, b.y - 5, 1, b.x, b.y, R);
-    bg.addColorStop(0, "#ffffff");
-    bg.addColorStop(0.7, "#dbe9f8");
-    bg.addColorStop(1, "#8ea6c4");
-    ctx.fillStyle = bg;
-    ctx.beginPath(); ctx.arc(b.x, b.y, R, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = "#dff1ff"; ctx.lineWidth = 1.5; ctx.stroke();
-  } else {
-    ctx.fillStyle = "#9fb3cc";
-    ctx.beginPath(); ctx.arc(b.x, b.y, R, 0, Math.PI * 2); ctx.fill();
+  // schaduw op de tafel
+  ctx.fillStyle = "rgba(0,0,0,.35)";
+  ctx.beginPath(); ctx.ellipse(b.x + 3, b.y + 5, R * 0.95, R * 0.75, 0, 0, Math.PI * 2); ctx.fill();
+
+  const g = ctx.createRadialGradient(b.x - R * 0.36, b.y - R * 0.4, R * 0.1, b.x, b.y, R);
+  g.addColorStop(0, "#ffffff");
+  g.addColorStop(0.35, "#e6eef8");
+  g.addColorStop(0.75, "#9fb0c4");
+  g.addColorStop(1, "#4d5c70");
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.arc(b.x, b.y, R, 0, Math.PI * 2); ctx.fill();
+
+  ctx.fillStyle = "rgba(255,255,255,.95)";
+  ctx.beginPath();
+  ctx.ellipse(b.x - R * 0.34, b.y - R * 0.38, R * 0.22, R * 0.14, -0.6, 0, Math.PI * 2);
+  ctx.fill();
+
+  if (!b.alive) {
+    // het balletje wacht in de goot
+    ctx.strokeStyle = `rgba(255,209,102,${0.35 + Math.sin(state.t * 4) * 0.15})`;
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(b.x, b.y, R + 6, 0, Math.PI * 2); ctx.stroke();
   }
+}
+
+// --------------------------------------------------------- plunger ----
+// Zoals in Space Cadet: de veer onder de bal comprimeert terwijl je Enter
+// vasthoudt en het balkje rechts zakt mee; loslaten schiet de bal weg.
+function drawPlunger() {
+  const b = state.ball;
+  const base = 868;
+  const top = 812;
+  const room = base - top;
+  const comp = state.charge * 26;
+  const coils = 6;
+  const gap = (room - comp) / coils;
+
+  // goot waarin de bal ligt
+  ctx.fillStyle = "rgba(4,9,16,.85)";
+  roundRect(b.x - 22, top - 8, 44, base - top + 20, 14); ctx.fill();
+  ctx.strokeStyle = "rgba(140,190,240,.18)"; ctx.lineWidth = 2;
+  roundRect(b.x - 22, top - 8, 44, base - top + 20, 14); ctx.stroke();
+
+  // voetplaat
+  const pg = ctx.createLinearGradient(b.x - 28, base, b.x + 28, base);
+  pg.addColorStop(0, "#2b3a4b");
+  pg.addColorStop(0.5, "#c8dcf0");
+  pg.addColorStop(1, "#22303f");
+  ctx.fillStyle = pg;
+  roundRect(b.x - 28, base, 56, 11, 5); ctx.fill();
+
+  // veer
+  ctx.strokeStyle = state.charge > 0.02 ? "#ffd166" : "#8fb3d6";
+  ctx.lineWidth = 4;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  for (let i = 0; i <= coils; i++) {
+    const y = base - 3 - i * gap;
+    ctx.lineTo(b.x + (i % 2 ? 14 : -14), y);
+  }
+  ctx.stroke();
+
+  // stang
+  ctx.strokeStyle = "#d6e6f7"; ctx.lineWidth = 4; ctx.lineCap = "round";
+  ctx.beginPath(); ctx.moveTo(b.x, base - 3); ctx.lineTo(b.x, top + comp - 6); ctx.stroke();
+
+  // knop bovenop de stang
+  ctx.fillStyle = "#e2545f";
+  ctx.beginPath(); ctx.arc(b.x, top + comp - 8, 7, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = "rgba(255,255,255,.6)"; ctx.lineWidth = 1.5; ctx.stroke();
+}
+
+function drawPlungerGauge() {
+  const x = FIELD.x + FIELD.w - 40;
+  const y0 = 240, h = 240;
+  const active = !state.ball.alive || state.charge > 0;
+
+  ctx.save();
+  ctx.globalAlpha = active ? 1 : 0.4;
+
+  ctx.fillStyle = "rgba(4,9,16,.78)";
+  roundRect(x - 18, y0 - 18, 36, h + 36, 12); ctx.fill();
+  ctx.strokeStyle = "rgba(150,200,250,.20)"; ctx.lineWidth = 1.5;
+  roundRect(x - 18, y0 - 18, 36, h + 36, 12); ctx.stroke();
+
+  // schaalstreepjes
+  ctx.strokeStyle = "rgba(255,255,255,.22)"; ctx.lineWidth = 1.5;
+  for (let i = 0; i <= 10; i++) {
+    const y = y0 + (h * i) / 10;
+    ctx.beginPath(); ctx.moveTo(x + 9, y); ctx.lineTo(x + (i % 5 === 0 ? 16 : 13), y); ctx.stroke();
+  }
+
+  ctx.fillStyle = "rgba(255,255,255,.10)";
+  roundRect(x - 6, y0, 12, h, 6); ctx.fill();
+
+  if (state.charge > 0.002) {
+    const g = ctx.createLinearGradient(0, y0 + h, 0, y0);
+    g.addColorStop(0, "#7dffb3");
+    g.addColorStop(0.55, "#ffd166");
+    g.addColorStop(1, "#ff5f6d");
+    ctx.fillStyle = g;
+    roundRect(x - 6, y0 + h - h * state.charge, 12, h * state.charge, 6); ctx.fill();
+  }
+
+  const y = y0 + h - h * state.charge;
+  ctx.strokeStyle = "rgba(255,255,255,.85)"; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(x - 15, y); ctx.lineTo(x + 15, y); ctx.stroke();
+
+  ctx.fillStyle = active ? "#8fb0d4" : "#4a5f78";
+  ctx.font = "800 11px system-ui";
+  ctx.textAlign = "center";
+  ctx.fillText(T("PLUNGER", "PLUNGER"), x, y0 + h + 34);
+  ctx.restore();
 }
 
 function drawPops() {
   for (const p of state.pops) {
     const k = p.life / p.max;
+    const a = Math.min(1, k * 1.5);
     ctx.textAlign = "center";
-    ctx.fillStyle = `hsla(${p.hue} 95% 65% / ${Math.min(1, k * 1.4)})`;
-    ctx.font = "800 22px system-ui";
-    ctx.fillText(p.text, p.x, p.y - (1 - k) * 40);
+    ctx.font = "800 24px system-ui";
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = `rgba(4,8,14,${a * 0.85})`;
+    ctx.strokeText(p.text, p.x, p.y - (1 - k) * 42);
+    ctx.fillStyle = `hsla(${p.hue} 95% 66% / ${a})`;
+    ctx.fillText(p.text, p.x, p.y - (1 - k) * 42);
   }
-}
-
-
-// --------------------------------------------------------- plunger -----
-// Zoals in Space Cadet: de veer onder de bal comprimeert terwijl je Enter
-// vasthoudt en het balkje rechts zakt mee; loslaten schiet de bal weg.
-function drawPlunger() {
-  if (state.ball.alive && state.charge <= 0) return;
-  const b = state.ball;
-  const base = 826;                    // onder de flipperpunten (y≈829)
-  const top = 772;
-  const room = base - top;
-  const comp = state.charge * 20;
-  const coils = 5;
-  const gap = (room - comp) / coils;
-
-  // grondplaat
-  ctx.fillStyle = "#22344a";
-  roundRect(b.x - 26, base, 52, 10, 5); ctx.fill();
-  ctx.strokeStyle = "#4a7ba8"; ctx.lineWidth = 2;
-  roundRect(b.x - 26, base, 52, 10, 5); ctx.stroke();
-
-  // veer
-  ctx.strokeStyle = state.charge > 0.02 ? "#ffd166" : "#6c8bab";
-  ctx.lineWidth = 4; ctx.lineCap = "round";
-  ctx.beginPath();
-  for (let i = 0; i <= coils; i++) {
-    const y = base - 12 - i * gap;
-    const dir = i % 2 ? 1 : -1;
-    ctx.lineTo(b.x + dir * 13, y);
-  }
-  ctx.stroke();
-
-  // stang
-  ctx.strokeStyle = "#9fb3cc"; ctx.lineWidth = 3;
-  ctx.beginPath(); ctx.moveTo(b.x, base - 12); ctx.lineTo(b.x, top + comp); ctx.stroke();
-}
-
-function drawPlungerGauge() {
-  const x = FIELD.x + FIELD.w - 36;
-  const y0 = 200, h = 220;
-  const active = !state.ball.alive || state.charge > 0;
-
-  ctx.save();
-  ctx.globalAlpha = active ? 1 : 0.35;
-  ctx.fillStyle = "rgba(6,12,20,.72)";
-  roundRect(x - 14, y0 - 14, 30, h + 28, 12); ctx.fill();
-
-  ctx.fillStyle = "rgba(255,255,255,.09)";
-  roundRect(x - 4, y0, 10, h, 5); ctx.fill();
-
-  const fill = state.charge;
-  if (fill > 0.002) {
-    const g = ctx.createLinearGradient(0, y0, 0, y0 + h);
-    g.addColorStop(0, "#7dffb3");
-    g.addColorStop(0.6, "#ffd166");
-    g.addColorStop(1, "#ff5f6d");
-    ctx.fillStyle = g;
-    roundRect(x - 4, y0, 10, h * fill, 5); ctx.fill();
-  }
-
-  // streepje op de grens
-  const y = y0 + h * fill;
-  ctx.strokeStyle = "rgba(255,255,255,.75)"; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.moveTo(x - 12, y); ctx.lineTo(x + 14, y); ctx.stroke();
-
-  // label onder de meter
-  ctx.fillStyle = active ? "#8fb0d4" : "#4a5f78";
-  ctx.font = "700 12px system-ui";
-  ctx.textAlign = "center";
-  ctx.fillText(T("PLUNGER", "PLUNGER"), x, y0 + h + 24);
-  ctx.restore();
 }
 
 function drawPanel() {
-  ctx.fillStyle = "#0a111c";
-  roundRect(PANEL.x, PANEL.y, PANEL.w, PANEL.h, 26); ctx.fill();
-  ctx.strokeStyle = "#1f3350"; ctx.lineWidth = 4; ctx.stroke();
+  if (!panelArt) {
+    ctx.save();
+    paintPanel(ctx);
+    ctx.restore();
+  } else {
+    ctx.drawImage(panelArt, PANEL.x, PANEL.y);
+  }
 
-  const L = PANEL.x + 26;
+  const L = PANEL.x + 22, W2 = PANEL.w - 44;
 
+  // score op het schermpje
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#ffbe63";
+  ctx.font = "800 40px monospace";
+  ctx.fillText(String(state.score).padStart(5, "0"), PANEL.x + PANEL.w / 2, PANEL.y + 100);
+
+  // record
   ctx.textAlign = "left";
-  ctx.fillStyle = "#5d7a9e"; ctx.font = "600 18px system-ui";
-  ctx.fillText("SCORE", L, PANEL.y + 52);
-  ctx.fillStyle = "#eaf3ff"; ctx.font = "800 50px system-ui";
-  ctx.fillText(String(state.score), L - 2, PANEL.y + 106);
+  ctx.fillStyle = "#5d7a9e"; ctx.font = "700 15px system-ui";
+  ctx.fillText("BEST", L, PANEL.y + 152);
+  ctx.textAlign = "right";
+  ctx.fillStyle = "#9fd8ff"; ctx.font = "800 26px system-ui";
+  ctx.fillText(String(state.best), L + W2, PANEL.y + 152);
 
-  ctx.fillStyle = "#5d7a9e"; ctx.font = "600 18px system-ui";
-  ctx.fillText("BEST", L, PANEL.y + 158);
-  ctx.fillStyle = "#9fd8ff"; ctx.font = "700 30px system-ui";
-  ctx.fillText(String(state.best), L - 2, PANEL.y + 194);
-
-  // multiplier met een balkje dat leegloopt
-  ctx.fillStyle = "#5d7a9e"; ctx.font = "600 18px system-ui";
-  ctx.fillText(T("MULTIPLIER", "MULTIPLIER"), L, PANEL.y + 246);
+  // multiplier-lampjes
+  ctx.textAlign = "left";
+  ctx.fillStyle = "#5d7a9e"; ctx.font = "700 15px system-ui";
+  ctx.fillText(T("MULTIPLIER", "MULTIPLIER"), L, PANEL.y + 202);
+  const lampW = 30, lampGap = 8;
+  for (let i = 0; i < 5; i++) {
+    const x = L + i * (lampW + lampGap);
+    insert(x, PANEL.y + 212, lampW, 16, state.mult > i, 42);
+  }
   ctx.fillStyle = state.mult > 1 ? "#ffd166" : "#4d6684";
-  ctx.font = "800 34px system-ui";
-  ctx.fillText(`×${state.mult}`, L - 2, PANEL.y + 284);
+  ctx.font = "800 26px system-ui";
+  ctx.textAlign = "right";
+  ctx.fillText(`×${state.mult}`, L + W2, PANEL.y + 226);
+  ctx.textAlign = "left";
 
-  const bw = PANEL.w - 52;
+  // combo-tijd
   ctx.fillStyle = "rgba(255,255,255,.09)";
-  roundRect(L, PANEL.y + 296, bw, 8, 4); ctx.fill();
+  roundRect(L, PANEL.y + 240, W2, 7, 4); ctx.fill();
   if (state.mult > 1) {
     ctx.fillStyle = "#ffd166";
-    roundRect(L, PANEL.y + 296, bw * Math.max(0, state.comboLeft / COMBO_TIME), 8, 4); ctx.fill();
+    roundRect(L, PANEL.y + 240, W2 * Math.max(0, state.comboLeft / COMBO_TIME), 7, 4); ctx.fill();
   }
 
-  // jackpot-voortgang
+  // jackpot-lampjes
   const done = TARGETS.filter((t) => t.hit).length;
-  ctx.fillStyle = "#5d7a9e"; ctx.font = "600 18px system-ui";
-  ctx.fillText("JACKPOT", L, PANEL.y + 344);
+  ctx.fillStyle = "#5d7a9e"; ctx.font = "700 15px system-ui";
+  ctx.fillText("JACKPOT", L, PANEL.y + 292);
   for (let i = 0; i < TARGETS.length; i++) {
-    const x = L + i * 34;
-    ctx.fillStyle = i < done ? "#39d0ff" : "#1b2839";
-    roundRect(x, PANEL.y + 356, 26, 12, 4); ctx.fill();
+    insert(L + i * 40, PANEL.y + 302, 30, 14, i < done, 195);
+  }
+  if (done === TARGETS.length) {
+    ctx.fillStyle = "#ffd166"; ctx.font = "800 14px system-ui";
+    ctx.fillText("!!", L + 4 * 40, PANEL.y + 292);
   }
 
-  ctx.fillStyle = "#5d7a9e"; ctx.font = "600 18px system-ui";
-  ctx.fillText(T("BALLS", "BALLEN"), L, PANEL.y + 410);
-  for (let i = 0; i < Math.min(state.balls, 6); i++) {
-    ctx.beginPath();
-    ctx.arc(L + 12 + i * 34, PANEL.y + 446, 12, 0, Math.PI * 2);
-    ctx.fillStyle = i === 0 ? "#ffffff" : "#dff1ff"; ctx.fill();
+  // ballen als lampjes
+  ctx.fillStyle = "#5d7a9e"; ctx.font = "700 15px system-ui";
+  ctx.fillText(T("BALLS", "BALLEN"), L, PANEL.y + 352);
+  for (let i = 0; i < 6; i++) {
+    const cx = L + 10 + i * 32, cy = PANEL.y + 372;
+    const on = i < Math.min(state.balls, 6);
+    ctx.fillStyle = on ? "#ffffff" : "rgba(255,255,255,.10)";
+    ctx.beginPath(); ctx.arc(cx, cy, 9, 0, Math.PI * 2); ctx.fill();
+    if (on) {
+      ctx.shadowColor = "rgba(255,255,255,.8)"; ctx.shadowBlur = 10;
+      ctx.beginPath(); ctx.arc(cx, cy, 9, 0, Math.PI * 2); ctx.fill();
+      ctx.shadowBlur = 0;
+    }
+    ctx.strokeStyle = "rgba(140,200,255,.35)"; ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.arc(cx, cy, 9, 0, Math.PI * 2); ctx.stroke();
   }
 
+  // bericht / kracht
+  const by = PANEL.y + 420;
   if (state.balls <= 0) {
     ctx.textAlign = "center";
-    ctx.fillStyle = "#ff9aa2"; ctx.font = "700 20px system-ui";
-    ctx.fillText(T("GAME OVER", "AFGELOPEN"), PANEL.x + PANEL.w / 2, PANEL.y + 520);
-    ctx.fillStyle = "#9fd8ff"; ctx.font = "600 17px system-ui";
-    ctx.fillText(T("Enter = new game", "Enter = nieuw spel"), PANEL.x + PANEL.w / 2, PANEL.y + 546);
+    ctx.fillStyle = "rgba(255,95,109,.14)";
+    roundRect(PANEL.x + 14, by, PANEL.w - 28, 96, 14); ctx.fill();
+    ctx.fillStyle = "#ff9aa2"; ctx.font = "800 20px system-ui";
+    ctx.fillText(T("GAME OVER", "AFGELOPEN"), PANEL.x + PANEL.w / 2, by + 38);
+    ctx.fillStyle = "#9fd8ff"; ctx.font = "600 16px system-ui";
+    ctx.fillText(T("Enter = new game", "Enter = nieuw spel"), PANEL.x + PANEL.w / 2, by + 66);
   } else if (state.charging) {
     ctx.textAlign = "center";
-    ctx.fillStyle = "rgba(255,209,102,.12)";
-    roundRect(PANEL.x + 14, PANEL.y + 484, PANEL.w - 28, 88, 14); ctx.fill();
-    ctx.fillStyle = "#ffd166"; ctx.font = "700 19px system-ui";
-    ctx.fillText(T("POWER", "KRACHT"), PANEL.x + PANEL.w / 2, PANEL.y + 512);
-    ctx.fillStyle = "#eaf3ff"; ctx.font = "800 34px system-ui";
-    ctx.fillText(`${Math.round(state.charge * 100)}%`, PANEL.x + PANEL.w / 2, PANEL.y + 554);
+    ctx.fillStyle = "rgba(255,209,102,.14)";
+    roundRect(PANEL.x + 14, by, PANEL.w - 28, 96, 14); ctx.fill();
+    ctx.fillStyle = "#ffd166"; ctx.font = "700 17px system-ui";
+    ctx.fillText(T("POWER", "KRACHT"), PANEL.x + PANEL.w / 2, by + 30);
+    ctx.fillStyle = "#eaf3ff"; ctx.font = "800 40px system-ui";
+    ctx.fillText(`${Math.round(state.charge * 100)}%`, PANEL.x + PANEL.w / 2, by + 74);
   } else if (state.message) {
     ctx.textAlign = "center";
     ctx.fillStyle = "rgba(255,209,102,.10)";
-    roundRect(PANEL.x + 14, PANEL.y + 490, PANEL.w - 28, 74, 14); ctx.fill();
-    ctx.fillStyle = "#ffd166"; ctx.font = "700 21px system-ui";
-    ctx.fillText(state.message, PANEL.x + PANEL.w / 2, PANEL.y + 534);
+    roundRect(PANEL.x + 14, by, PANEL.w - 28, 96, 14); ctx.fill();
+    ctx.fillStyle = "#ffd166"; ctx.font = "700 16px system-ui";
+    ctx.fillText(state.message, PANEL.x + PANEL.w / 2, by + 44);
   }
 
-  // mini-legenda onderaan
+  // instructiekaart, zoals het kaartje in de hoek van een echte kast
+  const cardY = PANEL.y + PANEL.h - 210, cardH = 158;
+  const card = ctx.createLinearGradient(PANEL.x + 14, cardY, PANEL.x + 14, cardY + cardH);
+  card.addColorStop(0, "#e8eef7");
+  card.addColorStop(1, "#bfcbdb");
+  ctx.fillStyle = card;
+  roundRect(PANEL.x + 14, cardY, PANEL.w - 28, cardH, 10); ctx.fill();
+  ctx.strokeStyle = "rgba(0,0,0,.35)"; ctx.lineWidth = 1.5;
+  roundRect(PANEL.x + 14, cardY, PANEL.w - 28, cardH, 10); ctx.stroke();
+
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#123049"; ctx.font = "800 15px system-ui";
+  ctx.fillText("PINBALL", PANEL.x + PANEL.w / 2, cardY + 26);
+  ctx.fillStyle = "#3a5470"; ctx.font = "600 12px system-ui";
+  ctx.fillText(T("hit everything, keep the", "raak alles, houd de"), PANEL.x + PANEL.w / 2, cardY + 46);
+  ctx.fillText(T("multiplier alive", "multiplier in leven"), PANEL.x + PANEL.w / 2, cardY + 62);
+
   ctx.textAlign = "left";
-  ctx.fillStyle = "#3f5573"; ctx.font = "600 14px system-ui";
-  ctx.fillText(T("hit everything, keep the", "raak alles, houd de"), L, PANEL.y + PANEL.h - 60);
-  ctx.fillText(T("multiplier alive", "multiplier in leven"), L, PANEL.y + PANEL.h - 40);
+  ctx.fillStyle = "#1b3350"; ctx.font = "700 13px system-ui";
+  const rows = [
+    [T("flippers", "flippers"), "← →"],
+    [T("launch", "lanceren"), "Enter"],
+    [T("new game", "nieuw spel"), "N"],
+  ];
+  rows.forEach((r, i) => {
+    const y = cardY + 88 + i * 20;
+    ctx.fillStyle = "#1b3350";
+    ctx.fillText(r[0], PANEL.x + 26, y);
+    ctx.textAlign = "right";
+    ctx.fillStyle = "#7a2f2f";
+    ctx.fillText(r[1], PANEL.x + PANEL.w - 26, y);
+    ctx.textAlign = "left";
+  });
+  ctx.strokeStyle = "rgba(20,50,80,.20)"; ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(PANEL.x + 24, cardY + 74); ctx.lineTo(PANEL.x + PANEL.w - 24, cardY + 74);
+  ctx.stroke();
 }
 
 function draw() {
   ctx.clearRect(0, 0, cv.width, cv.height);
   if (BG) { ctx.fillStyle = "rgba(4,8,14,.58)"; ctx.fillRect(0, 0, cv.width, cv.height); }
 
+  if (!fieldArt) buildArt();
+
   ctx.save();
   if (state.shake > 0.2) {
     ctx.translate((Math.random() - 0.5) * state.shake, (Math.random() - 0.5) * state.shake);
   }
 
-  // speelveld
-  const g = ctx.createLinearGradient(0, FIELD.y, 0, FIELD.y + FIELD.h);
-  g.addColorStop(0, "#101a2b");
-  g.addColorStop(0.55, "#0b1320");
-  g.addColorStop(1, "#070d17");
-  ctx.fillStyle = g;
-  roundRect(FIELD.x, FIELD.y, FIELD.w, FIELD.h, 26);
-  ctx.fill();
-  ctx.strokeStyle = "#1f3350"; ctx.lineWidth = 4; ctx.stroke();
+  drawCabinet();
 
   if (state.flash > 0) {
-    ctx.fillStyle = `rgba(255,240,200,${state.flash * 0.25})`;
+    ctx.fillStyle = `rgba(255,225,170,${state.flash * 0.18})`;
     roundRect(FIELD.x, FIELD.y, FIELD.w, FIELD.h, 26);
     ctx.fill();
   }
 
-  drawFieldArt();
   drawTargets();
+  drawLanes();
+  // inserts naast de bumpers lichten op met de multiplier
+  for (let i = 0; i < 5; i++) {
+    insert(FIELD.x + 20, 300 + i * 34, 10, 22, state.mult > i, 42);
+  }
   drawBumpers();
   drawPlunger();
-  drawFlippersAndLanes();
+  drawFlippers();
   drawBall();
   drawPlungerGauge();
   drawPops();
-
-  if (state.ball.alive || state.balls > 0) {
-    ctx.textAlign = "center";
-    ctx.fillStyle = "rgba(159,216,255,.20)"; ctx.font = "700 15px system-ui";
-    ctx.fillText("C L E A N   B I G S C R E E N", 305, FIELD.y + 46);
-  }
-
   drawPanel();
   ctx.restore();
 }

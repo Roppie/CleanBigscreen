@@ -60,12 +60,13 @@ if (BG) {
 
 const hintEl = document.getElementById("hint");
 const HINT_PLAY =
-  T("move to aim", "bewegen = richten") +
+  T("move or ← → to aim", "bewegen of ← → = richten") +
   ` · ` + T("click to lock &amp; charge", "klik = vastzetten &amp; laden") +
   ` · ` + T("click again to shoot", "nog eens klikken = slaan") +
   ` · <kbd>R</kbd> ` + T("replay hole", "gaatje opnieuw");
 const HINT_SETUP =
-  T("click a number of players, or press 1-4", "klik een aantal spelers, of druk 1-4");
+  T("← → choose players · Enter starts · or click a number",
+    "← → spelers kiezen · Enter start · of klik een getal");
 function setHint(mode) { hintEl.innerHTML = mode === "setup" ? HINT_SETUP : HINT_PLAY; }
 setHint("setup");
 
@@ -142,12 +143,18 @@ const SFX = (() => {
 
 // ------------------------------------------------------------ parcours ----
 const HOLES = [
-  { par: 2, tee: { x: 220, y: 600 }, hole: { x: 1030, y: 230 }, blocks: [] },
+  {
+    par: 2, tee: { x: 220, y: 600 }, hole: { x: 1030, y: 230 }, blocks: [],
+    sand: [{ x: 620, y: 500, rx: 105, ry: 66 }],
+    trees: [[48, 236, 38], [1232, 196, 40], [54, 664, 34], [1228, 690, 38]],
+  },
   {
     par: 2,
     tee: { x: 200, y: 430 },
     hole: { x: 1060, y: 430 },
     blocks: [{ x: 520, y: 300, w: 90, h: 260 }],
+    sand: [{ x: 790, y: 190, rx: 90, ry: 52 }, { x: 860, y: 620, rx: 80, ry: 46 }],
+    trees: [[48, 186, 36], [1232, 540, 40], [50, 566, 33], [1226, 180, 35]],
   },
   {
     par: 3,
@@ -157,6 +164,8 @@ const HOLES = [
       { x: 380, y: 130, w: 70, h: 380 },
       { x: 700, y: 320, w: 70, h: 420 },
     ],
+    sand: [{ x: 560, y: 250, rx: 86, ry: 52 }, { x: 930, y: 520, rx: 70, ry: 44 }],
+    trees: [[46, 380, 40], [1234, 300, 38], [56, 712, 36], [1214, 716, 37]],
   },
   {
     par: 3,
@@ -167,6 +176,9 @@ const HOLES = [
       { x: 700, y: 220, w: 120, h: 120 },
       { x: 880, y: 430, w: 120, h: 120 },
     ],
+    sand: [{ x: 600, y: 300, rx: 80, ry: 48 }, { x: 300, y: 620, rx: 72, ry: 44 },
+           { x: 1050, y: 300, rx: 70, ry: 44 }],
+    trees: [[48, 200, 38], [1232, 420, 40], [1224, 716, 35], [50, 700, 34]],
   },
   {
     par: 4,
@@ -178,6 +190,9 @@ const HOLES = [
       { x: 660, y: 130, w: 60, h: 350 },
       { x: 720, y: 480, w: 60, h: 260 },
     ],
+    sand: [{ x: 600, y: 660, rx: 76, ry: 46 }, { x: 920, y: 250, rx: 70, ry: 44 },
+           { x: 250, y: 460, rx: 64, ry: 40 }],
+    trees: [[44, 152, 37], [1234, 260, 38], [1218, 596, 40], [48, 640, 33]],
   },
 ];
 
@@ -192,6 +207,7 @@ const game = {
   mouse: { x: W / 2, y: H / 2 },
   particles: [], rings: [], shake: 0,
   sunk: false, sunkAt: 0, result: null, holeResults: [],
+  setupPick: 0,                       // gekozen aantal spelers - 1 op het startscherm
   best: +(localStorage.getItem("cbs-minigolf-best") || 0),
   t: 0,
 };
@@ -462,7 +478,7 @@ function shoot() {
 
 function setupHit(p) {
   const n = setupButtonAt(p);
-  if (n) startGame(n);
+  if (n) { game.setupPick = n - 1; startGame(n); }
 }
 
 function setupButtonAt(p) {
@@ -484,6 +500,10 @@ function pos(e) {
 cv.addEventListener("pointermove", (e) => {
   const p = pos(e);
   game.mouse = p;
+  if (game.state === "setup") {
+    const n = setupButtonAt(p);
+    if (n) game.setupPick = n - 1;
+  }
   if (game.state === "aim") aimAt(p.x, p.y);
 });
 
@@ -509,8 +529,18 @@ addEventListener("keydown", (e) => {
   if ([" ", "Enter", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(k)) e.preventDefault();
 
   if (game.state === "setup") {
-    if (k >= "1" && k <= String(MAX_PLAYERS)) { startGame(Number(k)); return; }
-    if (k === "Enter" || k === " ") { startGame(1); return; }
+    if (k === "ArrowLeft" || k === "ArrowRight") {
+      const d = k === "ArrowRight" ? 1 : MAX_PLAYERS - 1;
+      game.setupPick = (game.setupPick + d) % MAX_PLAYERS;
+      SFX.tick();
+      return;
+    }
+    if (k >= "1" && k <= String(MAX_PLAYERS)) {
+      game.setupPick = Number(k) - 1;
+      startGame(Number(k));
+      return;
+    }
+    if (k === "Enter" || k === " ") { startGame(game.setupPick + 1); return; }
     return;
   }
   if (game.state === "done") {
@@ -534,65 +564,245 @@ addEventListener("keydown", (e) => {
 });
 
 // -------------------------------------------------------------- teken -----
-function roundRect(x, y, w, h, r) {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + w, y, x + w, y + h, r);
-  ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r);
-  ctx.arcTo(x, y, x + w, y, r);
-  ctx.closePath();
+function rrect(g, x, y, w, h, r) {
+  g.beginPath();
+  g.moveTo(x + r, y);
+  g.arcTo(x + w, y, x + w, y + h, r);
+  g.arcTo(x + w, y + h, x, y + h, r);
+  g.arcTo(x, y + h, x, y, r);
+  g.arcTo(x, y, x + w, y, r);
+  g.closePath();
+}
+function roundRect(x, y, w, h, r) { rrect(ctx, x, y, w, h, r); }
+
+function newCanvas(w, h) {
+  if (typeof document.createElement !== "function") return null;
+  const c = document.createElement("canvas");
+  if (!c || typeof c.getContext !== "function") return null;
+  c.width = w; c.height = h;
+  return c;
+}
+
+// ------------------------------------------------------ de baan -----
+// De baan (gras, maaibanen, bunkers, bomen, houten rand) wordt één keer per
+// gaatje getekend en daarna als plaatje gekopieerd. Zo kan er veel detail in
+// zonder dat een Raspberry Pi het elke frame opnieuw moet uitrekenen.
+const PAD = 78;
+const courseArt = new Map();
+
+function tree(g, x, y, r) {
+  g.fillStyle = "rgba(0,0,0,.30)";
+  g.beginPath(); g.ellipse(x + r * 0.28, y + r * 0.42, r * 0.9, r * 0.42, 0, 0, Math.PI * 2); g.fill();
+
+  g.fillStyle = "#1d3f28";
+  g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+  const g1 = g.createRadialGradient(x - r * 0.3, y - r * 0.35, r * 0.1, x, y, r);
+  g1.addColorStop(0, "#5fbf72");
+  g1.addColorStop(0.6, "#33894c");
+  g1.addColorStop(1, "#17402a");
+  g.fillStyle = g1;
+  g.beginPath(); g.arc(x, y, r * 0.94, 0, Math.PI * 2); g.fill();
+
+  // losse bladerklonters voor een geschilderd idee
+  g.fillStyle = "rgba(190,255,205,.16)";
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + 0.7;
+    g.beginPath();
+    g.arc(x + Math.cos(a) * r * 0.45, y + Math.sin(a) * r * 0.45, r * 0.3, 0, Math.PI * 2);
+    g.fill();
+  }
+}
+
+function bunker(g, x, y, rx, ry) {
+  g.save();
+  g.translate(x, y);
+  g.fillStyle = "#d9c184";
+  g.beginPath(); g.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = "rgba(86,66,34,.75)"; g.lineWidth = 4;
+  g.beginPath(); g.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2); g.stroke();
+
+  const sg = g.createRadialGradient(-rx * 0.2, -ry * 0.3, ry * 0.2, 0, 0, rx);
+  sg.addColorStop(0, "rgba(255,246,214,.85)");
+  sg.addColorStop(1, "rgba(190,163,104,.30)");
+  g.fillStyle = sg;
+  g.beginPath(); g.ellipse(0, 0, rx * 0.88, ry * 0.86, 0, 0, Math.PI * 2); g.fill();
+
+  g.fillStyle = "rgba(120,96,52,.35)";
+  for (let i = 0; i < 12; i++) {
+    const a = Math.random() * Math.PI * 2, rr = Math.random();
+    g.beginPath();
+    g.arc(Math.cos(a) * rx * rr * 0.8, Math.sin(a) * ry * rr * 0.8, 1.2, 0, Math.PI * 2);
+    g.fill();
+  }
+  g.restore();
+}
+
+function paintCourse(g, h) {
+  const R = ROOM;
+  const W = R.w + PAD * 2, H = R.h + PAD * 2;
+  const rx = PAD, ry = PAD;
+
+  // plag: gras met maaibanen
+  const turf = g.createLinearGradient(rx, ry, rx, ry + R.h);
+  turf.addColorStop(0, "#3a7a48");
+  turf.addColorStop(0.45, "#2f6b3d");
+  turf.addColorStop(1, "#265a34");
+  g.save();
+  rrect(g, rx, ry, R.w, R.h, 30);
+  g.clip();
+  g.fillStyle = turf;
+  g.fillRect(rx, ry, R.w, R.h);
+
+  for (let i = 0, y = ry; y < ry + R.h; i++, y += 116) {
+    g.fillStyle = i % 2 ? "rgba(255,255,255,.026)" : "rgba(0,0,0,.045)";
+    g.fillRect(rx, y, R.w, 116);
+  }
+
+  // licht van boven, zoals de zon op een golfbaan
+  const sun = g.createRadialGradient(rx + R.w * 0.35, ry - 40, 40, rx + R.w * 0.35, ry - 40, R.w * 0.9);
+  sun.addColorStop(0, "rgba(255,246,190,.22)");
+  sun.addColorStop(1, "rgba(255,246,190,0)");
+  g.fillStyle = sun;
+  g.fillRect(rx, ry, R.w, R.h);
+
+  // korrel
+  g.fillStyle = "rgba(255,255,255,.05)";
+  for (let y = ry + 14; y < ry + R.h; y += 26) {
+    for (let x = rx + 14; x < rx + R.w; x += 26) {
+      g.beginPath();
+      g.arc(x + ((y / 26) % 2) * 13, y, 1.1, 0, Math.PI * 2);
+      g.fill();
+    }
+  }
+
+  // bunkers van dit gaatje
+  for (const s of h.sand || []) bunker(g, s.x, s.y, s.rx, s.ry);
+
+  // afgesleten plekken bij tee en hole
+  for (const p of [h.tee, h.hole]) {
+    const wg = g.createRadialGradient(p.x, p.y, 4, p.x, p.y, 92);
+    wg.addColorStop(0, "rgba(210,235,190,.16)");
+    wg.addColorStop(1, "rgba(210,235,190,0)");
+    g.fillStyle = wg;
+    g.beginPath(); g.arc(p.x, p.y, 92, 0, Math.PI * 2); g.fill();
+  }
+
+  // vignet over het gras
+  const vig = g.createRadialGradient(rx + R.w / 2, ry + R.h / 2, R.h * 0.35,
+                                     rx + R.w / 2, ry + R.h / 2, R.w * 0.62);
+  vig.addColorStop(0, "rgba(0,0,0,0)");
+  vig.addColorStop(1, "rgba(0,20,8,.45)");
+  g.fillStyle = vig;
+  g.fillRect(rx, ry, R.w, R.h);
+  g.restore();
+
+  // bomen buiten de baan
+  for (const [tx, ty, tr] of h.trees || []) tree(g, tx, ty, tr);
+
+  // houten dwarsliggers als rand
+  const step = 46;
+  for (let x = rx; x < rx + R.w; x += step + 6) {
+    const w = Math.min(step, rx + R.w - x);
+    const t = ((x / (step + 6)) | 0) % 2;
+    g.fillStyle = t ? "#5b4128" : "#4a331f";
+    rrect(g, x, ry - 16, w, 22, 7); g.fill();
+    g.fillStyle = "rgba(255,225,180,.18)";
+    rrect(g, x + 3, ry - 13, w - 6, 5, 3); g.fill();
+  }
+  for (let x = rx; x < rx + R.w; x += step + 6) {
+    const w = Math.min(step, rx + R.w - x);
+    const t = ((x / (step + 6)) | 0) % 2;
+    g.fillStyle = t ? "#4a331f" : "#5b4128";
+    rrect(g, x, ry + R.h - 6, w, 22, 7); g.fill();
+    g.fillStyle = "rgba(255,225,180,.12)";
+    rrect(g, x + 3, ry + R.h - 3, w - 6, 5, 3); g.fill();
+  }
+  for (let y = ry; y < ry + R.h; y += step + 6) {
+    const hh = Math.min(step, ry + R.h - y);
+    const t = ((y / (step + 6)) | 0) % 2;
+    g.fillStyle = t ? "#523a23" : "#432e1c";
+    rrect(g, rx - 16, y, 22, hh, 7); g.fill();
+    rrect(g, rx + R.w - 6, y, 22, hh, 7); g.fill();
+    g.fillStyle = "rgba(255,225,180,.14)";
+    g.fillRect(rx - 13, y + 2, 4, hh - 4);
+    g.fillRect(rx + R.w - 3, y + 2, 4, hh - 4);
+  }
+
+  // tee-blokje
+  g.fillStyle = "rgba(255,255,255,.10)";
+  rrect(g, h.tee.x - 34, h.tee.y - 26, 68, 52, 12); g.fill();
+  g.strokeStyle = "rgba(255,255,255,.22)"; g.lineWidth = 2;
+  rrect(g, h.tee.x - 34, h.tee.y - 26, 68, 52, 12); g.stroke();
+  g.fillStyle = "rgba(255,255,255,.55)";
+  for (const dx of [-9, 9]) {
+    g.beginPath(); g.arc(h.tee.x + dx, h.tee.y, 2.4, 0, Math.PI * 2); g.fill();
+  }
+}
+
+function courseFor(h) {
+  const i = game.holeIdx;
+  if (courseArt.has(i)) return courseArt.get(i);
+  const art = newCanvas(ROOM.w + PAD * 2, ROOM.h + PAD * 2);
+  if (art) {
+    const g = art.getContext("2d");
+    g.translate(-(ROOM.x - PAD), -(ROOM.y - PAD));
+    paintCourse(g, h);
+  }
+  courseArt.set(i, art);
+  return art;
 }
 
 function drawField(h) {
-  const g = ctx.createLinearGradient(0, ROOM.y, 0, ROOM.y + ROOM.h);
-  g.addColorStop(0, "#16361f");
-  g.addColorStop(0.55, "#102a1a");
-  g.addColorStop(1, "#0a2013");
-  ctx.fillStyle = g;
-  roundRect(ROOM.x, ROOM.y, ROOM.w, ROOM.h, 28);
-  ctx.fill();
-
-  ctx.save();
-  roundRect(ROOM.x, ROOM.y, ROOM.w, ROOM.h, 28);
-  ctx.clip();
-  for (let i = 0, y = ROOM.y; y < ROOM.y + ROOM.h; i++, y += 76) {
-    ctx.fillStyle = i % 2 ? "rgba(255,255,255,.018)" : "rgba(0,0,0,.05)";
-    ctx.fillRect(ROOM.x, y, ROOM.w, 76);
+  const art = courseFor(h);
+  if (art) {
+    ctx.drawImage(art, ROOM.x - PAD, ROOM.y - PAD);
+    return;
   }
+  ctx.save();
+  ctx.translate(-(ROOM.x - PAD), -(ROOM.y - PAD));
+  paintCourse(ctx, h);
   ctx.restore();
-
-  ctx.strokeStyle = "#2a6242"; ctx.lineWidth = 7;
-  roundRect(ROOM.x, ROOM.y, ROOM.w, ROOM.h, 28);
-  ctx.stroke();
-  ctx.strokeStyle = "rgba(160,255,200,.10)"; ctx.lineWidth = 1.5;
-  roundRect(ROOM.x + 6, ROOM.y + 6, ROOM.w - 12, ROOM.h - 12, 22);
-  ctx.stroke();
-
-  const tee = h.tee;
-  ctx.fillStyle = "rgba(0,0,0,.35)";
-  ctx.beginPath(); ctx.ellipse(tee.x + 3, tee.y + 4, 26, 15, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = "rgba(190,225,255,.16)"; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.ellipse(tee.x, tee.y, 26, 15, 0, 0, Math.PI * 2); ctx.stroke();
 }
 
 function drawBlocks(h) {
   for (const blk of h.blocks) {
-    ctx.fillStyle = "rgba(0,0,0,.35)";
-    roundRect(blk.x + 5, blk.y + 7, blk.w, blk.h, 10); ctx.fill();
+    // schaduw op het gras
+    ctx.fillStyle = "rgba(0,25,10,.35)";
+    rrect(ctx, blk.x + 6, blk.y + 9, blk.w, blk.h, 12); ctx.fill();
 
+    // stenen bak met grastop
     const bg = ctx.createLinearGradient(blk.x, blk.y, blk.x + blk.w, blk.y + blk.h);
-    bg.addColorStop(0, "#33455e");
-    bg.addColorStop(0.5, "#22303f");
-    bg.addColorStop(1, "#17222e");
+    bg.addColorStop(0, "#55636f");
+    bg.addColorStop(0.45, "#3f4b57");
+    bg.addColorStop(1, "#2a333c");
     ctx.fillStyle = bg;
-    roundRect(blk.x, blk.y, blk.w, blk.h, 9); ctx.fill();
-    ctx.strokeStyle = "#44607f"; ctx.lineWidth = 2; ctx.stroke();
+    rrect(ctx, blk.x, blk.y, blk.w, blk.h, 12); ctx.fill();
+    ctx.strokeStyle = "rgba(180,210,240,.22)"; ctx.lineWidth = 2;
+    rrect(ctx, blk.x, blk.y, blk.w, blk.h, 12); ctx.stroke();
 
-    ctx.strokeStyle = "rgba(160,200,255,.35)"; ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(blk.x + 9, blk.y + 2.5); ctx.lineTo(blk.x + blk.w - 9, blk.y + 2.5);
-    ctx.stroke();
+    // gras bovenop, met losse pollen
+    ctx.save();
+    rrect(ctx, blk.x, blk.y, blk.w, blk.h, 12);
+    ctx.clip();
+    const gg = ctx.createLinearGradient(0, blk.y, 0, blk.y + 22);
+    gg.addColorStop(0, "#5aa768");
+    gg.addColorStop(1, "rgba(90,167,104,0)");
+    ctx.fillStyle = gg;
+    ctx.fillRect(blk.x, blk.y, blk.w, 24);
+    ctx.fillStyle = "rgba(200,255,210,.35)";
+    ctx.fillRect(blk.x, blk.y, blk.w, 2.5);
+    ctx.restore();
+
+    // metselwerk
+    ctx.strokeStyle = "rgba(255,255,255,.075)"; ctx.lineWidth = 1;
+    let row = 0;
+    for (let y = blk.y + 34; y < blk.y + blk.h - 6; y += 32, row++) {
+      ctx.beginPath(); ctx.moveTo(blk.x + 5, y); ctx.lineTo(blk.x + blk.w - 5, y); ctx.stroke();
+      const off = row % 2 ? blk.w * 0.5 : blk.w * 0.25;
+      ctx.beginPath();
+      ctx.moveTo(blk.x + off, y - 32); ctx.lineTo(blk.x + off, y);
+      ctx.stroke();
+    }
   }
 }
 
@@ -600,45 +810,69 @@ function drawHole(h) {
   const b = game.ball;
   const near = Math.hypot(b.x - h.hole.x, b.y - h.hole.y);
 
-  if (near < 120 && game.state === "moving") {
-    const a = 0.22 * (1 - near / 120);
+  if (near < 130 && game.state === "moving") {
+    const a = 0.20 * (1 - near / 130);
     ctx.fillStyle = `rgba(125,255,179,${a})`;
-    ctx.beginPath(); ctx.arc(h.hole.x, h.hole.y, 42, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(h.hole.x, h.hole.y, 46, 0, Math.PI * 2); ctx.fill();
   }
 
-  const hg = ctx.createRadialGradient(h.hole.x, h.hole.y, 2, h.hole.x, h.hole.y, 24);
-  hg.addColorStop(0, "#000");
-  hg.addColorStop(0.75, "#04080b");
-  hg.addColorStop(1, "#0d1a14");
+  // kuil met rand
+  ctx.fillStyle = "rgba(0,0,0,.35)";
+  ctx.beginPath(); ctx.ellipse(h.hole.x + 2, h.hole.y + 4, 23, 21, 0, 0, Math.PI * 2); ctx.fill();
+  const hg = ctx.createRadialGradient(h.hole.x, h.hole.y + 2, 2, h.hole.x, h.hole.y, 22);
+  hg.addColorStop(0, "#000000");
+  hg.addColorStop(0.7, "#050b08");
+  hg.addColorStop(1, "#14301f");
   ctx.fillStyle = hg;
-  ctx.beginPath(); ctx.arc(h.hole.x, h.hole.y, 20, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = "#2c5a3f"; ctx.lineWidth = 3; ctx.stroke();
+  ctx.beginPath(); ctx.arc(h.hole.x, h.hole.y, 21, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = "rgba(255,255,255,.28)"; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(h.hole.x, h.hole.y, 21, 0, Math.PI * 2); ctx.stroke();
 
-  ctx.strokeStyle = "#dce9f8"; ctx.lineWidth = 3; ctx.lineCap = "round";
-  ctx.beginPath(); ctx.moveTo(h.hole.x, h.hole.y - 6); ctx.lineTo(h.hole.x, h.hole.y - 82); ctx.stroke();
+  // vlaggenstok (kort genoeg dat hij niet over de HUD valt)
+  const top = Math.max(ROOM.y + 18, h.hole.y - 100);
+  ctx.strokeStyle = "rgba(0,0,0,.25)"; ctx.lineWidth = 5; ctx.lineCap = "round";
+  ctx.beginPath(); ctx.moveTo(h.hole.x + 2, h.hole.y); ctx.lineTo(h.hole.x + 2, top); ctx.stroke();
+  const pole = ctx.createLinearGradient(h.hole.x - 3, 0, h.hole.x + 3, 0);
+  pole.addColorStop(0, "#ffffff");
+  pole.addColorStop(0.5, "#c8d6e6");
+  pole.addColorStop(1, "#7d8ea1");
+  ctx.strokeStyle = pole; ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.moveTo(h.hole.x, h.hole.y); ctx.lineTo(h.hole.x, top); ctx.stroke();
 
-  const wave = Math.sin(game.t * 2.4) * 5;
-  const fg = ctx.createLinearGradient(h.hole.x, h.hole.y - 82, h.hole.x + 52, h.hole.y - 50);
-  fg.addColorStop(0, "#ff7a86");
-  fg.addColorStop(1, "#e0303f");
+  // wapperende vlag
+  const wave = Math.sin(game.t * 2.6) * 6;
+  ctx.save();
+  ctx.translate(h.hole.x, top);
+  const fg = ctx.createLinearGradient(0, 0, 56, 34);
+  fg.addColorStop(0, "#ff8a94");
+  fg.addColorStop(1, "#d0253a");
   ctx.fillStyle = fg;
   ctx.beginPath();
-  ctx.moveTo(h.hole.x, h.hole.y - 82);
-  ctx.quadraticCurveTo(h.hole.x + 26, h.hole.y - 78 + wave, h.hole.x + 50, h.hole.y - 66 + wave);
-  ctx.quadraticCurveTo(h.hole.x + 26, h.hole.y - 62 - wave, h.hole.x, h.hole.y - 52);
-  ctx.closePath(); ctx.fill();
+  ctx.moveTo(0, 0);
+  ctx.quadraticCurveTo(30, -6 + wave, 56, 6 + wave);
+  ctx.quadraticCurveTo(32, 24 + wave, 0, 34);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = "rgba(0,0,0,.18)";
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.quadraticCurveTo(30, -6 + wave, 56, 6 + wave);
+  ctx.quadraticCurveTo(30, 6 + wave, 0, 12);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
 
-  ctx.fillStyle = "#e8eef7";
-  ctx.beginPath(); ctx.arc(h.hole.x, h.hole.y - 84, 2.4, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = "#f4f9ff";
+  ctx.beginPath(); ctx.arc(h.hole.x, top - 4, 3.2, 0, Math.PI * 2); ctx.fill();
 
-  // eerder afgemaakte spelers: klein balletje in hun eigen kleur bij de hole
+  // spelers die dit gaatje al klaar zijn: balletje naast de kuil
   game.players.forEach((p, i) => {
     if (!p.active || i === game.turn) return;
     if (p.scores[game.holeIdx] === undefined) return;
-    const off = (i - 1.5) * 13;
+    const off = (i - 1.5) * 15;
     ctx.fillStyle = p.color;
-    ctx.globalAlpha = 0.75;
-    ctx.beginPath(); ctx.arc(h.hole.x + off, h.hole.y + 26, 5, 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = 0.9;
+    ctx.beginPath(); ctx.arc(h.hole.x + off, h.hole.y + 30, 4.5, 0, Math.PI * 2); ctx.fill();
     ctx.globalAlpha = 1;
   });
 }
@@ -646,26 +880,47 @@ function drawHole(h) {
 function drawBall() {
   const b = game.ball;
   const col = activeColor();
+  const speed = Math.hypot(b.vx, b.vy);
 
   for (let i = 0; i < game.trail.length; i++) {
     const p = game.trail[i];
-    const a = (i / game.trail.length) * 0.35;
+    const a = (i / game.trail.length) * 0.30;
     ctx.fillStyle = `rgba(${col.rgb},${a})`;
     ctx.beginPath();
     ctx.arc(p.x, p.y, BR * (0.35 + (i / game.trail.length) * 0.6), 0, Math.PI * 2);
     ctx.fill();
   }
 
-  ctx.fillStyle = "rgba(0,0,0,.4)";
-  ctx.beginPath(); ctx.ellipse(b.x + 3, b.y + 5, BR * 1.05, BR * 0.8, 0, 0, Math.PI * 2); ctx.fill();
+  // schaduw
+  ctx.fillStyle = "rgba(0,20,8,.40)";
+  ctx.beginPath(); ctx.ellipse(b.x + 3, b.y + 5, BR * 1.1, BR * 0.85, 0, 0, Math.PI * 2); ctx.fill();
 
-  const bg = ctx.createRadialGradient(b.x - 4, b.y - 5, 1, b.x, b.y, BR);
+  // bal
+  const bg = ctx.createRadialGradient(b.x - BR * 0.36, b.y - BR * 0.42, BR * 0.1,
+                                      b.x, b.y, BR * 1.05);
   bg.addColorStop(0, "#ffffff");
-  bg.addColorStop(0.45, col.main);
-  bg.addColorStop(1, "rgba(40,50,64,.95)");
+  bg.addColorStop(0.35, col.main);
+  bg.addColorStop(0.85, `rgba(${col.rgb},.95)`);
+  bg.addColorStop(1, "rgba(20,30,40,.9)");
   ctx.fillStyle = bg;
   ctx.beginPath(); ctx.arc(b.x, b.y, BR, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = "rgba(255,255,255,.85)"; ctx.lineWidth = 1.4; ctx.stroke();
+
+  // glanspunt
+  ctx.fillStyle = "rgba(255,255,255,.9)";
+  ctx.beginPath();
+  ctx.ellipse(b.x - BR * 0.34, b.y - BR * 0.4, BR * 0.26, BR * 0.18, -0.6, 0, Math.PI * 2);
+  ctx.fill();
+
+  // draai-streepjes als hij rolt
+  if (speed > 60) {
+    ctx.strokeStyle = "rgba(255,255,255,.45)"; ctx.lineWidth = 1.4;
+    for (let i = 0; i < 2; i++) {
+      const a = game.t * 9 + i * Math.PI;
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, BR * 0.62, a, a + 1.1);
+      ctx.stroke();
+    }
+  }
 }
 
 function drawAim() {
@@ -674,106 +929,60 @@ function drawAim() {
   if (!(game.state === "aim" || game.state === "charge") || b.moving) return;
 
   const charging = game.state === "charge";
-  const power = charging ? game.power : Math.min(1, Math.hypot(game.mouse.x - b.x, game.mouse.y - b.y) / 380);
-  const len = 110 + power * 210;
+  const power = charging ? game.power
+    : Math.min(1, Math.hypot(game.mouse.x - b.x, game.mouse.y - b.y) / 380);
+  const len = 120 + power * 260;
 
-  ctx.save();
-  ctx.lineCap = "round";
-  ctx.setLineDash(charging ? [] : [10, 12]);
-  ctx.strokeStyle = `rgba(${col.rgb},${charging ? 0.95 : 0.6})`;
-  ctx.lineWidth = charging ? 7 : 4;
-  ctx.beginPath(); ctx.moveTo(b.x, b.y);
-  ctx.lineTo(b.x + Math.cos(game.aim) * len, b.y + Math.sin(game.aim) * len);
-  ctx.stroke();
-  ctx.setLineDash([]);
+  // stippellijn die van de bal wegloopt
+  const dots = 22;
+  for (let i = 1; i <= dots; i++) {
+    const t = i / dots;
+    const d = len * t;
+    const r = 3.4 * (1 - t * 0.55);
+    ctx.fillStyle = `rgba(${col.rgb},${(charging ? 0.85 : 0.55) * (1 - t * 0.65)})`;
+    ctx.beginPath();
+    ctx.arc(b.x + Math.cos(game.aim) * d, b.y + Math.sin(game.aim) * d, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
+  // pijlpunt
   const tx = b.x + Math.cos(game.aim) * len, ty = b.y + Math.sin(game.aim) * len;
   ctx.fillStyle = col.main;
   ctx.beginPath();
-  ctx.moveTo(tx + Math.cos(game.aim) * 16, ty + Math.sin(game.aim) * 16);
-  ctx.lineTo(tx + Math.cos(game.aim + 2.4) * 13, ty + Math.sin(game.aim + 2.4) * 13);
-  ctx.lineTo(tx + Math.cos(game.aim - 2.4) * 13, ty + Math.sin(game.aim - 2.4) * 13);
+  ctx.moveTo(tx + Math.cos(game.aim) * 18, ty + Math.sin(game.aim) * 18);
+  ctx.lineTo(tx + Math.cos(game.aim + 2.4) * 14, ty + Math.sin(game.aim + 2.4) * 14);
+  ctx.lineTo(tx + Math.cos(game.aim - 2.4) * 14, ty + Math.sin(game.aim - 2.4) * 14);
   ctx.closePath(); ctx.fill();
-  ctx.restore();
-}
 
-function drawPowerBar() {
-  if (game.state !== "charge") return;
-  const col = activeColor();
-  const w = 460, x = W / 2 - w / 2, y = ROOM.y + ROOM.h - 52;
-  ctx.fillStyle = "rgba(6,12,20,.72)";
-  roundRect(x - 14, y - 30, w + 28, 62, 14); ctx.fill();
+  // bij laden: ring om de bal die volloopt
+  if (charging) {
+    ctx.strokeStyle = "rgba(255,255,255,.14)"; ctx.lineWidth = 8;
+    ctx.beginPath(); ctx.arc(b.x, b.y, BR + 15, 0, Math.PI * 2); ctx.stroke();
 
-  ctx.textAlign = "center";
-  ctx.fillStyle = "#8ba7c9"; ctx.font = "600 15px system-ui";
-  ctx.fillText(T("POWER — click to shoot", "KRACHT — klik om te slaan"), W / 2, y - 10);
+    const g = ctx.createLinearGradient(b.x - BR, b.y, b.x + BR, b.y);
+    g.addColorStop(0, "#3ee08a");
+    g.addColorStop(0.6, "#ffd166");
+    g.addColorStop(1, "#ff5f6d");
+    ctx.strokeStyle = g; ctx.lineWidth = 8; ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, BR + 15, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * game.power);
+    ctx.stroke();
+    ctx.lineCap = "butt";
 
-  ctx.fillStyle = "rgba(255,255,255,.10)";
-  roundRect(x, y, w, 18, 9); ctx.fill();
-  const g = ctx.createLinearGradient(x, y, x + w, y);
-  g.addColorStop(0, "#3ee08a");
-  g.addColorStop(0.55, "#ffd166");
-  g.addColorStop(1, "#ff5f6d");
-  ctx.fillStyle = g;
-  roundRect(x, y, Math.max(6, w * game.power), 18, 9); ctx.fill();
-  ctx.strokeStyle = col.main; ctx.lineWidth = 3;
-  ctx.beginPath(); ctx.moveTo(x + w * game.power, y - 6); ctx.lineTo(x + w * game.power, y + 24); ctx.stroke();
-}
-
-function drawHUD(h) {
-  const col = activeColor();
-  const p = activePlayer();
-
-  ctx.textAlign = "left";
-  ctx.fillStyle = "#5d7a9e"; ctx.font = "600 20px system-ui";
-  ctx.fillText(`${T("HOLE", "HOLE")} ${game.holeIdx + 1}/${HOLES.length}`, ROOM.x, 60);
-  ctx.fillStyle = "#eaf3ff"; ctx.font = "800 42px system-ui";
-  ctx.fillText(`Par ${h.par}`, ROOM.x, 106);
-
-  // actieve speler
-  ctx.textAlign = "center";
-  if (playerCount() > 1) {
-    ctx.fillStyle = col.main; ctx.font = "800 22px system-ui";
-    ctx.fillText(`${T("PLAYER", "SPELER")} ${game.turn + 1}`, W / 2, 58);
-    if (p.streak >= 2) {
-      ctx.fillStyle = "#ffca4a"; ctx.font = "700 16px system-ui";
-      ctx.fillText(`${T("STREAK", "REEKS")} ×${p.streak}`, W / 2 + 118, 96);
-    }
-  } else {
-    ctx.fillStyle = "#5d7a9e"; ctx.font = "600 20px system-ui";
-    ctx.fillText(T("STROKES", "SLAGEN"), W / 2, 60);
-    if (p.streak >= 2) {
-      ctx.fillStyle = "#ffca4a"; ctx.font = "700 16px system-ui";
-      ctx.fillText(`${T("STREAK", "REEKS")} ×${p.streak}`, W / 2 + 110, 88);
-    }
-  }
-  ctx.fillStyle = col.main; ctx.font = "800 50px system-ui";
-  ctx.fillText(String(p.strokes), W / 2, 112);
-
-  // scorebord rechts: per speler de totalen
-  ctx.textAlign = "right";
-  const active = game.players.filter((x) => x.active);
-  active.forEach((pl, i) => {
-    const y = 46 + i * 30;
-    const me = active.indexOf(p) === i;
-    const total = pl.scores.reduce((a, x) => a + (x || 0), 0);
-    ctx.fillStyle = pl.color;
-    ctx.beginPath(); ctx.arc(ROOM.x + ROOM.w - 118, y - 6, 5, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = me ? "#eaf3ff" : "#7d8fa8";
-    ctx.font = me ? "800 22px system-ui" : "600 21px system-ui";
-    ctx.fillText(`P${game.players.indexOf(pl) + 1}  ${total}`, ROOM.x + ROOM.w, y);
-    if (me) {
-      ctx.strokeStyle = `rgba(${pl.rgb},.7)`; ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(ROOM.x + ROOM.w - 104, y + 6);
-      ctx.lineTo(ROOM.x + ROOM.w, y + 6);
-      ctx.stroke();
-    }
-  });
-
-  if (game.best > 0 && playerCount() === 1) {
-    ctx.fillStyle = "#4d6684"; ctx.font = "600 16px system-ui";
-    ctx.fillText(`${T("best round", "beste ronde")} ${game.best}`, ROOM.x + ROOM.w, 46 + active.length * 30 + 4);
+    // clubtje dat met de kracht meezwaait
+    const swing = -Math.PI / 2 + Math.PI * 2 * game.power;
+    const cx = b.x + Math.cos(swing) * (BR + 26);
+    const cy = b.y + Math.sin(swing) * (BR + 26);
+    ctx.strokeStyle = "#d8c7a8"; ctx.lineWidth = 4; ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(cx + Math.cos(swing + 0.9) * 34, cy + Math.sin(swing + 0.9) * 34);
+    ctx.stroke();
+    ctx.fillStyle = "#9aa7b4";
+    ctx.beginPath();
+    ctx.arc(cx + Math.cos(swing + 0.9) * 34, cy + Math.sin(swing + 0.9) * 34, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.lineCap = "butt";
   }
 }
 
@@ -790,131 +999,291 @@ function drawParticles() {
   }
 }
 
-function drawSetup() {
+function glassPanel(x, y, w, h, r) {
+  ctx.fillStyle = "rgba(7,14,22,.62)";
+  roundRect(x, y, w, h, r); ctx.fill();
+  ctx.strokeStyle = "rgba(255,255,255,.08)"; ctx.lineWidth = 1.5;
+  roundRect(x, y, w, h, r); ctx.stroke();
+}
+
+function drawHUD(h) {
+  const col = activeColor();
+  const p = activePlayer();
+
+  // gaatje + par
+  glassPanel(ROOM.x - 34, 12, 250, 92, 20);
+  ctx.textAlign = "left";
+  ctx.fillStyle = "#7d8fa8"; ctx.font = "700 16px system-ui";
+  ctx.fillText(`${T("HOLE", "HOLE")} ${game.holeIdx + 1}/${HOLES.length}`, ROOM.x - 14, 44);
+  ctx.fillStyle = "#eaf3ff"; ctx.font = "800 34px system-ui";
+  ctx.fillText(`Par ${h.par}`, ROOM.x - 16, 84);
+
+  // actieve speler
+  const cx = W / 2;
   ctx.textAlign = "center";
-  ctx.fillStyle = "#7dffb3"; ctx.font = "800 78px system-ui";
-  ctx.fillText("MINI GOLF", W / 2, H / 2 - 180);
+  if (playerCount() > 1) {
+    glassPanel(cx - 150, 12, 300, 92, 20);
+    ctx.fillStyle = col.main; ctx.font = "800 20px system-ui";
+    ctx.fillText(`${T("PLAYER", "SPELER")} ${game.turn + 1}`, cx, 42);
+    ctx.fillStyle = "#eaf3ff"; ctx.font = "800 46px system-ui";
+    ctx.fillText(String(p.strokes), cx, 92);
+    if (p.streak >= 2) {
+      ctx.fillStyle = "#ffca4a"; ctx.font = "700 14px system-ui";
+      ctx.fillText(`${T("STREAK", "REEKS")} ×${p.streak}`, cx + 84, 42);
+    }
+  } else {
+    glassPanel(cx - 130, 12, 260, 92, 20);
+    ctx.fillStyle = "#7d8fa8"; ctx.font = "700 16px system-ui";
+    ctx.fillText(T("STROKES", "SLAGEN"), cx, 40);
+    ctx.fillStyle = col.main; ctx.font = "800 44px system-ui";
+    ctx.fillText(String(p.strokes), cx, 88);
+    if (p.streak >= 2) {
+      ctx.fillStyle = "#ffca4a"; ctx.font = "700 14px system-ui";
+      ctx.fillText(`${T("STREAK", "REEKS")} ×${p.streak}`, cx + 78, 40);
+    }
+  }
+
+  // scorekaart rechts
+  const active = game.players.filter((x) => x.active);
+  const rowH = 34, panelH = active.length * rowH + 34;
+  glassPanel(ROOM.x + ROOM.w - 236, 12, 270, panelH, 18);
+  ctx.textAlign = "right";
+  ctx.fillStyle = "#7d8fa8"; ctx.font = "700 13px system-ui";
+  ctx.fillText(T("SCORE", "SCORE"), ROOM.x + ROOM.w - 20, 36);
+
+  active.forEach((pl, i) => {
+    const y = 64 + i * rowH;
+    const me = active.indexOf(p) === i;
+    const total = pl.scores.reduce((a, x) => a + (x || 0), 0);
+    if (me) {
+      ctx.fillStyle = `rgba(${pl.rgb},.14)`;
+      roundRect(ROOM.x + ROOM.w - 226, y - 20, 250, rowH - 4, 9); ctx.fill();
+    }
+    ctx.textAlign = "left";
+    ctx.fillStyle = pl.color;
+    ctx.beginPath(); ctx.arc(ROOM.x + ROOM.w - 210, y - 6, 6, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = me ? "#eaf3ff" : "#8b9cb3";
+    ctx.font = me ? "800 19px system-ui" : "600 18px system-ui";
+    ctx.fillText(`P${game.players.indexOf(pl) + 1}`, ROOM.x + ROOM.w - 196, y);
+
+    // bolletjes per gaatje: hoeveel slagen
+    for (let k = 0; k < HOLES.length; k++) {
+      const v = pl.scores[k];
+      const dx = ROOM.x + ROOM.w - 150 + k * 18;
+      ctx.fillStyle = v === undefined ? "rgba(255,255,255,.10)"
+        : v < HOLES[k].par ? "#7dffb3" : v === HOLES[k].par ? "#cfe0f5" : "#ff9aa2";
+      ctx.beginPath(); ctx.arc(dx, y - 6, 5, 0, Math.PI * 2); ctx.fill();
+    }
+
+    ctx.textAlign = "right";
+    ctx.fillStyle = me ? "#ffd166" : "#9fd8ff";
+    ctx.font = me ? "800 21px system-ui" : "700 19px system-ui";
+    ctx.fillText(String(total), ROOM.x + ROOM.w - 18, y);
+  });
+
+  if (game.best > 0 && playerCount() === 1) {
+    ctx.textAlign = "right";
+    ctx.fillStyle = "#5d7a9e"; ctx.font = "600 14px system-ui";
+    ctx.fillText(`${T("best round", "beste ronde")} ${game.best}`,
+      ROOM.x + ROOM.w - 20, 12 + panelH + 24);
+  }
+}
+
+function drawPowerBar() {
+  if (game.state !== "charge") return;
+  const w = 430, x = W / 2 - w / 2, y = ROOM.y + ROOM.h + 34;
+  glassPanel(x - 16, y - 34, w + 32, 66, 16);
+
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#8ba7c9"; ctx.font = "700 14px system-ui";
+  ctx.fillText(T("POWER — click to shoot", "KRACHT — klik om te slaan"), W / 2, y - 12);
+
+  ctx.fillStyle = "rgba(255,255,255,.10)";
+  roundRect(x, y, w, 16, 8); ctx.fill();
+  const g = ctx.createLinearGradient(x, y, x + w, y);
+  g.addColorStop(0, "#3ee08a");
+  g.addColorStop(0.55, "#ffd166");
+  g.addColorStop(1, "#ff5f6d");
+  ctx.fillStyle = g;
+  roundRect(x, y, Math.max(8, w * game.power), 16, 8); ctx.fill();
+  ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(x + w * game.power, y - 5); ctx.lineTo(x + w * game.power, y + 21);
+  ctx.stroke();
+}
+
+function drawSetup() {
+  const pick = game.setupPick;               // 0..3 = aantal spelers - 1
+
+  // zachte groene gloed zodat het startscherm bij de baan hoort
+  const bgGrad = ctx.createRadialGradient(W / 2, H * 0.52, 60, W / 2, H * 0.52, W * 0.62);
+  bgGrad.addColorStop(0, "rgba(24,58,36,.55)");
+  bgGrad.addColorStop(0.6, "rgba(10,26,18,.45)");
+  bgGrad.addColorStop(1, "rgba(4,10,8,.70)");
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.textAlign = "center";
+  const title = ctx.createLinearGradient(0, H / 2 - 250, 0, H / 2 - 170);
+  title.addColorStop(0, "#d9ffe6");
+  title.addColorStop(0.5, "#7dffb3");
+  title.addColorStop(1, "#33a86e");
+  ctx.fillStyle = title;
+  ctx.font = "900 86px system-ui";
+  ctx.fillText("MINI GOLF", W / 2, H / 2 - 196);
+  ctx.fillStyle = "#9fd8ff"; ctx.font = "700 16px system-ui";
+  ctx.fillText("C L E A N   B I G S C R E E N", W / 2, H / 2 - 156);
+
   ctx.fillStyle = "#cfe0f5"; ctx.font = "600 30px system-ui";
-  ctx.fillText(T("How many players?", "Met hoeveel spelers?"), W / 2, H / 2 - 118);
+  ctx.fillText(T("How many players?", "Met hoeveel spelers?"), W / 2, H / 2 - 96);
 
   for (let i = 0; i < MAX_PLAYERS; i++) {
-    const cx = W / 2 + (i - 1.5) * 160, cy = H / 2 + 40;
-    const hot = setupButtonAt(game.mouse) === i + 1;
+    const cx = W / 2 + (i - 1.5) * 176, cy = H / 2 + 46;
+    const hot = pick === i;
     const c = COLORS[i];
 
-    if (hot) {
-      ctx.fillStyle = `rgba(${c.rgb},.18)`;
-      ctx.beginPath(); ctx.arc(cx, cy, 70, 0, Math.PI * 2); ctx.fill();
-    }
-    ctx.fillStyle = `rgba(${c.rgb},${hot ? 0.95 : 0.55})`;
-    ctx.beginPath(); ctx.arc(cx, cy, 52, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = "#06121b"; ctx.font = "800 44px system-ui";
-    ctx.fillText(String(i + 1), cx, cy + 16);
-    ctx.fillStyle = hot ? "#eaf3ff" : "#8ba0b8"; ctx.font = "600 18px system-ui";
-    ctx.fillText(T(i === 0 ? "player" : "players", i === 0 ? "speler" : "spelers"), cx, cy + 92);
+    // kaartje
+    ctx.fillStyle = hot ? `rgba(${c.rgb},.16)` : "rgba(8,16,24,.55)";
+    roundRect(cx - 74, cy - 86, 148, 196, 22); ctx.fill();
+    ctx.strokeStyle = hot ? `rgba(${c.rgb},.85)` : "rgba(255,255,255,.09)";
+    ctx.lineWidth = hot ? 3 : 1.5;
+    roundRect(cx - 74, cy - 86, 148, 196, 22); ctx.stroke();
+
+    // token
+    const tg = ctx.createRadialGradient(cx - 14, cy - 18, 4, cx, cy, 50);
+    tg.addColorStop(0, "#ffffff");
+    tg.addColorStop(0.35, c.main);
+    tg.addColorStop(1, "rgba(30,40,52,.95)");
+    ctx.fillStyle = tg;
+    ctx.beginPath(); ctx.arc(cx, cy, 48, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "rgba(255,255,255,.5)"; ctx.lineWidth = 2; ctx.stroke();
+
+    ctx.fillStyle = "#08131c"; ctx.font = "900 42px system-ui";
+    ctx.fillText(String(i + 1), cx, cy + 15);
+
+    ctx.fillStyle = hot ? "#eaf3ff" : "#8ba0b8"; ctx.font = "700 17px system-ui";
+    ctx.fillText(T(i === 0 ? "player" : "players", i === 0 ? "speler" : "spelers"), cx, cy + 84);
   }
+
+  // pijltjes onder de gekozen kaart
+  const selX = W / 2 + (pick - 1.5) * 176;
+  ctx.fillStyle = "#ffd166"; ctx.font = "800 22px system-ui";
+  ctx.fillText("▼", selX, H / 2 - 52);
 
   ctx.fillStyle = "#8ba0b8"; ctx.font = "600 20px system-ui";
   ctx.fillText(
-    T("click a number, or press 1-4 · players take turns per hole",
-      "klik een getal of druk 1-4 · spelers spelen om de beurt per gaatje"),
-    W / 2, H / 2 + 190);
+    T("← → choose · Enter starts · or click a number",
+      "← → kiezen · Enter start · of klik een getal"),
+    W / 2, H / 2 + 180);
 
+  ctx.fillStyle = "#4d6684"; ctx.font = "600 16px system-ui";
+  ctx.fillText(
+    T("1-4 players, each their own colour, one hole each turn",
+      "1-4 spelers, elk een eigen kleur, per gaatje om de beurt"),
+    W / 2, H / 2 + 214);
 }
 
 function drawHoleEnd() {
-  ctx.fillStyle = "rgba(4,8,14,.72)";
-  roundRect(W / 2 - 300, H / 2 - 130, 600, 260, 22); ctx.fill();
-  ctx.textAlign = "center";
-  ctx.fillStyle = "#eaf3ff"; ctx.font = "800 34px system-ui";
-  ctx.fillText(`${T("HOLE", "HOLE")} ${game.holeIdx + 1} — ${T("RESULTS", "UITSLAG")}`, W / 2, H / 2 - 78);
+  ctx.fillStyle = "rgba(4,8,14,.74)";
+  roundRect(W / 2 - 320, H / 2 - 150, 640, 300, 24); ctx.fill();
+  ctx.strokeStyle = "rgba(255,255,255,.10)"; ctx.lineWidth = 1.5;
+  roundRect(W / 2 - 320, H / 2 - 150, 640, 300, 24); ctx.stroke();
 
-  let y = H / 2 - 28;
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#eaf3ff"; ctx.font = "800 32px system-ui";
+  ctx.fillText(`${T("HOLE", "HOLE")} ${game.holeIdx + 1} — ${T("RESULTS", "UITSLAG")}`,
+    W / 2, H / 2 - 100);
+
+  let y = H / 2 - 46;
   game.players.forEach((p, i) => {
     if (!p.active) return;
-    ctx.textAlign = "center";
-    ctx.fillStyle = p.color; ctx.font = "800 26px system-ui";
     const strokes = p.scores[game.holeIdx];
-    const txt = `${T("Player", "Speler")} ${i + 1}:  ${strokes ?? "-"}`;
-    ctx.fillText(txt, W / 2 - 130, y);
+    ctx.fillStyle = p.color;
+    ctx.beginPath(); ctx.arc(W / 2 - 130, y - 8, 7, 0, Math.PI * 2); ctx.fill();
+    ctx.textAlign = "left";
+    ctx.font = "800 26px system-ui";
+    ctx.fillText(`${T("Player", "Speler")} ${i + 1}`, W / 2 - 112, y);
+    ctx.textAlign = "right";
+    ctx.fillStyle = "#eaf3ff";
+    ctx.fillText(`${strokes ?? "-"}`, W / 2 + 80, y);
     if (game.holeWinner === i) {
-      ctx.fillStyle = "#ffd166"; ctx.font = "700 20px system-ui";
-      ctx.fillText(T("best!", "beste!"), W / 2 + 70, y);
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#ffd166"; ctx.font = "700 18px system-ui";
+      ctx.fillText(T("best!", "beste!"), W / 2 + 96, y);
     }
-    y += 34;
+    y += 40;
   });
 
   const done = game.t - game.sunkAt;
+  ctx.textAlign = "center";
   ctx.fillStyle = "#7d8ba1"; ctx.font = "600 18px system-ui";
-  ctx.fillText(T("next in a moment…", "zo verder…"), W / 2, H / 2 + 108);
+  ctx.fillText(T("next in a moment…", "zo verder…"), W / 2, H / 2 + 112);
   ctx.fillStyle = "rgba(125,255,179,.5)";
-  roundRect(W / 2 - 100, H / 2 + 118, 200 * Math.min(1, done / 2.4), 4, 2); ctx.fill();
+  roundRect(W / 2 - 100, H / 2 + 122, 200 * Math.min(1, done / 2.4), 4, 2); ctx.fill();
 }
 
 function drawDone() {
   const active = game.players.filter((p) => p.active);
-  ctx.fillStyle = "rgba(4,8,14,.90)";
+  const veil = ctx.createRadialGradient(W / 2, H / 2, 100, W / 2, H / 2, W * 0.7);
+  veil.addColorStop(0, "rgba(6,14,20,.97)");
+  veil.addColorStop(1, "rgba(2,6,10,.99)");
+  ctx.fillStyle = veil;
   ctx.fillRect(0, 0, W, H);
 
   ctx.textAlign = "center";
-  ctx.fillStyle = "#7dffb3"; ctx.font = "800 56px system-ui";
-  ctx.fillText(T("ROUND COMPLETE", "RONDE KLAAR"), W / 2, 120);
+  ctx.fillStyle = "#7dffb3"; ctx.font = "800 54px system-ui";
+  ctx.fillText(T("ROUND COMPLETE", "RONDE KLAAR"), W / 2, 118);
 
-  const winners = game.winners.map((i) => active[i]);
   const names = game.winners.map((i) => `P${game.players.indexOf(active[i]) + 1}`).join(" & ");
-  ctx.fillStyle = "#ffd166"; ctx.font = "800 40px system-ui";
-  ctx.fillText(`${names} ${T("WINS", "WINT")}`, W / 2, 176);
+  ctx.fillStyle = "#ffd166"; ctx.font = "800 38px system-ui";
+  ctx.fillText(`${names} ${T("WINS", "WINT")}`, W / 2, 172);
 
-  // tabel
   const cols = HOLES.length;
-  const left = W / 2 - 420, top = 250;
-  const colW = 70;
-  ctx.font = "700 22px system-ui";
-  ctx.fillStyle = "#5d7a9e";
+  const left = W / 2 - 430, top = 250;
+  const colW = 72;
+  ctx.font = "700 20px system-ui";
   ctx.textAlign = "right";
+  ctx.fillStyle = "#5d7a9e";
   ctx.fillText(T("HOLE", "HOLE"), left + 40, top - 18);
+  ctx.textAlign = "center";
   for (let i = 0; i < cols; i++) {
     ctx.fillStyle = "#5d7a9e";
-    ctx.fillText(String(i + 1), left + 120 + i * colW, top - 18);
+    ctx.fillText(String(i + 1), left + 128 + i * colW, top - 18);
   }
-  ctx.fillStyle = "#5d7a9e";
-  ctx.fillText(T("TOTAL", "TOTAAL"), left + 150 + cols * colW + 60, top - 18);
+  ctx.fillText(T("TOTAL", "TOTAAL"), left + 150 + cols * colW + 62, top - 18);
 
   active.forEach((p, pi) => {
-    const y = top + 32 + pi * 44;
+    const y = top + 34 + pi * 46;
     const total = p.scores.reduce((a, x) => a + (x || 0), 0);
     const isWinner = game.winners.includes(pi);
 
     if (isWinner) {
-      ctx.fillStyle = `rgba(${p.rgb},.10)`;
-      roundRect(left - 10, y - 28, 620, 36, 10); ctx.fill();
+      ctx.fillStyle = `rgba(${p.rgb},.12)`;
+      roundRect(left - 12, y - 30, 660, 40, 12); ctx.fill();
     }
-
     ctx.textAlign = "right";
     ctx.fillStyle = p.color; ctx.font = "800 24px system-ui";
     ctx.fillText(`P${game.players.indexOf(p) + 1}`, left + 40, y);
 
-    ctx.font = "700 22px system-ui";
+    ctx.textAlign = "center";
     for (let i = 0; i < cols; i++) {
       const v = p.scores[i];
       const par = HOLES[i].par;
-      ctx.fillStyle = v === undefined ? "#40536b" : v < par ? "#7dffb3" : v === par ? "#cfe0f5" : "#ff9aa2";
-      ctx.fillText(String(v ?? "-"), left + 120 + i * colW, y);
+      ctx.fillStyle = v === undefined ? "#40536b"
+        : v < par ? "#7dffb3" : v === par ? "#cfe0f5" : "#ff9aa2";
+      ctx.font = "700 22px system-ui";
+      ctx.fillText(String(v ?? "-"), left + 128 + i * colW, y);
     }
-
     ctx.fillStyle = isWinner ? "#ffd166" : "#9fd8ff";
     ctx.font = "800 26px system-ui";
-    ctx.fillText(String(total), left + 150 + cols * colW + 60, y);
+    ctx.fillText(String(total), left + 150 + cols * colW + 62, y);
   });
 
   if (game.newRecord) {
-    ctx.textAlign = "center";
-    ctx.fillStyle = "#7dffb3"; ctx.font = "800 30px system-ui";
+    ctx.fillStyle = "#7dffb3"; ctx.font = "800 28px system-ui";
     ctx.fillText(T("NEW RECORD!", "NIEUW RECORD!"), W / 2, H - 150);
   }
-  ctx.textAlign = "center";
   ctx.fillStyle = "#9fd8ff"; ctx.font = "600 24px system-ui";
-  ctx.fillText(T("Press Enter for new players", "Druk op Enter voor nieuwe spelers"), W / 2, H - 90);
+  ctx.fillText(T("Press Enter for new players", "Druk op Enter voor nieuwe spelers"), W / 2, H - 92);
 }
 
 function draw() {
@@ -935,32 +1304,36 @@ function draw() {
   drawAim();
   drawBall();
   drawParticles();
-  drawHUD(h);
-  drawPowerBar();
+  if (game.state !== "done") {
+    drawPowerBar();
+    drawHUD(h);
+  }
 
-  ctx.strokeStyle = "rgba(255,255,255,.6)"; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.arc(game.mouse.x, game.mouse.y, 9, 0, Math.PI * 2); ctx.stroke();
-  ctx.fillStyle = "rgba(255,255,255,.25)";
-  ctx.beginPath(); ctx.arc(game.mouse.x, game.mouse.y, 3, 0, Math.PI * 2); ctx.fill();
+  // cursor
+  if (game.state === "aim" || game.state === "charge") {
+    ctx.strokeStyle = "rgba(255,255,255,.6)"; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(game.mouse.x, game.mouse.y, 10, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = "rgba(255,255,255,.3)";
+    ctx.beginPath(); ctx.arc(game.mouse.x, game.mouse.y, 3, 0, Math.PI * 2); ctx.fill();
+  }
 
   ctx.restore();
 
-  if (game.sunk && game.result) {
+  if (game.sunk && game.result && game.state !== "done") {
     const r = game.result;
     const col = COLORS[r.player % COLORS.length];
     ctx.textAlign = "center";
-    ctx.fillStyle = "rgba(4,8,14,.60)";
-    roundRect(W / 2 - 300, H / 2 - 100, 600, 180, 22); ctx.fill();
+    glassPanel(W / 2 - 300, H / 2 - 104, 600, 188, 24);
     if (playerCount() > 1) {
       ctx.fillStyle = col.main; ctx.font = "700 24px system-ui";
-      ctx.fillText(`${T("Player", "Speler")} ${r.player + 1}`, W / 2, H / 2 - 56);
+      ctx.fillText(`${T("Player", "Speler")} ${r.player + 1}`, W / 2, H / 2 - 58);
     }
     ctx.fillStyle = r.label === "PAR" ? "#9fd8ff" : "#ffd166";
     ctx.font = "800 52px system-ui";
-    ctx.fillText(r.label, W / 2, H / 2 - 8);
+    ctx.fillText(r.label, W / 2, H / 2 - 6);
     ctx.fillStyle = "#cfe0f5"; ctx.font = "600 26px system-ui";
     ctx.fillText(`${r.strokes} ${r.strokes === 1 ? T("stroke", "slag") : T("strokes", "slagen")} · par ${h.par}`,
-      W / 2, H / 2 + 38);
+      W / 2, H / 2 + 40);
     if (r.streak >= 2) {
       ctx.fillStyle = "#ffca4a"; ctx.font = "700 22px system-ui";
       ctx.fillText(`${T("streak", "reeks")} ×${r.streak}`, W / 2, H / 2 + 70);

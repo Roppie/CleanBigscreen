@@ -56,6 +56,7 @@ function load(file, exposeNames) {
   const el = { innerHTML: "", addEventListener: () => {} };
   const doc = {
     getElementById: (id) => (id === "c" ? cv : el),
+    createElement: () => ({ width: 0, height: 0, getContext: () => makeCtx() }),
     documentElement: {},
     addEventListener: () => {},
   };

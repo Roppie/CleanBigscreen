@@ -2,8 +2,8 @@
 Type=Application
 Name=Mini golf
 Name[nl]=Minigolf
-Comment=CleanBigscreen — minigolf: aim with the pointer, click to shoot
-Comment[nl]=CleanBigscreen — minigolf: richten met de cursor, klikken om te slaan
+Comment=CleanBigscreen — minigolf: aim with the pointer or arrow keys, click to shoot
+Comment[nl]=CleanBigscreen — minigolf: richten met de cursor of pijltjes, klikken om te slaan
 Exec=@BIN@/game-open minigolf
 Icon=game-minigolf
 StartupWMClass=webapp-game

@@ -1546,3 +1546,120 @@ the best-looking proof that the TV background is still there.
 
 Screenshots 11-14 regenerated with headless Chromium including `?bg=`
 (1280x720, the same window size the TV sees).
+
+---
+
+## 6 December 2026 (fourth round) — a real graphical overhaul
+
+The three games played fine after the previous round but they looked like a
+programmer's sketch: flat outlines, no depth, mini golf like a green rectangle.
+This round is only about how they look (and one drawing bug that made the wrap
+look broken), plus arrow keys on the mini golf player select.
+
+### 1. Snake: the wrap bug was in the drawing, not the rules
+
+The wrap-around itself was correct — the head really did come back on the other
+side. What looked like a bug was the body: it was drawn as one polyline through
+the cell centres, so when the head jumped from column 25 to column 0 the line
+was drawn straight across the whole board. One long diagonal streak, every time
+you passed an edge.
+
+Fixed in `drawSnake()`: a segment that is more than one cell away from its
+neighbour is split into two halves, and each half is shifted a full board width
+towards its neighbour (`shifted(a, b)`). The body is clipped to the board, so it
+now visibly runs off one edge and comes in on the other. The same fix is what
+the harness checks (`wrap right→left`).
+
+While in there the body became a proper serpent instead of a chain of blobs:
+
+* the outline is one ribbon that tapers from head to tail (`width(k)`), filled
+  per segment with a gradient so the colour runs from mint at the head to deep
+  green at the tail — no more beads where two segments meet;
+* vertices and the tail get a round cap, plus one light stroke along the top for
+  a wet-shine;
+* the head is a rounded shape rotated to the direction of travel, with eyes and
+  a flicking tongue.
+
+The board is now painted once into an offscreen canvas: glass panel, faint grid
+and dots, a light pool at the top, a vignette, and the two "portals" — a glow
+along each edge with chevrons pointing off the board, so it reads as *this edge
+continues over there* instead of a wall.
+
+### 2. Pinball: built like Space Cadet
+
+The old table was outlines on a dark rectangle. Now:
+
+* the playfield is painted art (deep navy with a warm glow, painted arcs, a big
+  emblem with the play triangle, floor arrows, a spinner between the posts, a
+  fine dot texture, corner hatching) — drawn once into `fieldArt`;
+* a chrome dome rail across the top, drawn as three stacked strokes (dark, mid,
+  highlight) so it reads as polished steel;
+* bumpers are 3D: a foot, a coloured body with a radial gradient, a chrome ring,
+  lamp feet around the base that light up on a hit, and a small white plastic cap
+  with the score printed on it. Each bumper has its own colour (amber, orange,
+  blue);
+* drop targets sit in metal racks and are bevelled and lit, dark when hit;
+* slingshots are frames with a red rubber band that flashes;
+* flippers are tapered steel blades with a red rubber edge and a chrome hub,
+  picking up the key state;
+* the ball has a shadow, a metallic body and a specular dot, plus a tapering
+  trail.
+
+The backglass panel is now a dot-matrix screen (amber monospace score with
+scanlines), lamp rows for the multiplier and the jackpot, bulb-style ball
+indicators, and a real *instruction card* in the bottom corner listing the
+controls — like the card stapled into a real cabinet.
+
+The plunger moved into a proper trough at the bottom with a visible coil, a red
+knob and a foot plate; the gauge on the right wall got scale ticks, a
+needle and a percentage. Four `targets` at the top moved up so the chrome dome
+no longer runs through them, and the ball now waits at `y = 800`, between the
+flipper tips, instead of on top of them.
+
+### 3. Mini golf: I Love Golf, modernised
+
+* The course is painted once per hole into `courseArt`: turf with soft mown
+  stripes, a sun pool at the top, grain, worn patches around the tee and the cup,
+  sand bunkers with a rim and pebbles, trees outside the boards, and edging made
+  of wooden sleepers instead of a stroked rounded rectangle;
+* obstacles are stone planters with a grass top and masonry joints;
+* the cup has a rim and a shadow, the pole is chrome with a white ball on top and
+  the flag is a two-tone cloth that waves (and is clamped so a hole near the top
+  does not put the flag through the score panel);
+* the ball is a glossy sphere in the player's colour with a drop shadow, a
+  highlight and rolling marks; the aim is a dotted line of 22 fading dots with an
+  arrow head, and while charging there is a ring around the ball that fills
+  green→amber→red with a little putter swinging round with it;
+* the HUD is three glass panels: hole + par, the active player with their stroke
+  count, and a scorecard with a colour dot and one dot per hole (green under par,
+  white par, red over par);
+* the setup screen is a proper start screen: title with a gradient, four cards, the
+  chosen one outlined in its colour with an arrow above it, and golf-green glow
+  over the Plasma wallpaper.
+
+Bunkers and trees are data on each hole (`sand`, `trees`) so a hole can be
+dressed without touching the drawing code.
+
+### 4. Player select and controls with arrows
+
+`←` `→` move the selection on the start screen, `Enter` starts, `1`-`4` still
+start straight away, and hovering over a card with the airmouse moves the
+selection too. During play the arrow keys keep working next to the pointer
+(`←` `→` aim, `Enter`/`Space` charge and shoot), so nothing depends on the
+airmouse.
+
+### 5. Cheap on a Raspberry Pi
+
+Only the *static* art is cached (board, table, course); the moving parts are a
+few dozen paths per frame. `newCanvas()` returns `null` when `document.createElement`
+is missing, in which case the art is drawn straight onto the main canvas — that
+is what keeps `tools/game-selftest.mjs` running in node (its stub now also has
+`createElement`).
+
+### 6. Tested
+
+`node tools/game-selftest.mjs` still passes all 40 checks (nothing in the physics
+changed). The three games were captured with headless Chromium at 1280x720 with
+`?bg=` for every state that matters: start screen, mid-game, plunger charging,
+wrap, multiplayer scorecard, hole results and the end screen. Screenshots 11-14
+in `docs/screenshots/` were regenerated from those.

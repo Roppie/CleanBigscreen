@@ -85,10 +85,17 @@ are plain HTML5 canvas games: one file each, no network, no ads, no tracking.
 |---|---|
 | **Pinball** | `←` `→` flippers, hold `Enter`/`Space` to pull the plunger (the meter on the right sinks) and let go to launch, `N` new game. Bumpers and targets build a multiplier (×1 … ×5) as long as you keep hitting; all four targets is a jackpot, and 5 000 points is an extra ball |
 | **Snake** | arrows (or WASD) to steer, `Enter` start/restart, `Space` pause. The edges wrap: leave on the right and you come back on the left. Eat within 2,2 s to chain a combo (×2 … ×5), and catch the golden apple before it disappears |
-| **Mini golf** | 1 to 4 players, each with their own colour, taking turns on the same hole. Airmouse: move to aim, click to lock the aim and start the power meter, click again to shoot (there is nothing to drag). `←` `→` turn, `Enter`/`Space` the same, `R` replays the hole. Streaks, holes in one and the best round are kept; the scorecard at the end shows per hole per player |
+| **Mini golf** | 1 to 4 players, each with their own colour, taking turns on the same hole. Player select with `←` `→` + `Enter`, or click a card. Airmouse: move to aim, click to lock the aim and start the power meter, click again to shoot (there is nothing to drag). Keyboard only works too: `←` `→` aim, `Enter`/`Space` charge and shoot, `R` replays the hole. Streaks, holes in one and the best round are kept; the scorecard at the end shows per hole per player |
 
 All three have synthesised sound (Web Audio, no files), score popups, shot
 effects, a screen shake on a big hit, and their scores in `localStorage`.
+The look is deliberately old-arcade: pinball is built like a 3D Pinball / Space
+Cadet table (painted playfield, chrome rails, plastic bumper caps, an instruction
+card on the backglass), snake is a smooth tapered serpent on a glass board with
+glowing wrap gates, and mini golf is a top-down course with mown stripes,
+bunkers, trees, sleeper edging and a waving flag. The static art of each playfield
+is painted once into an offscreen canvas and then blitted, so it stays cheap on
+a Raspberry Pi.
 `game-open` also passes the current Plasma wallpaper (blurred, cached in
 `~/.cache/cleanbigscreen`) as `?bg=`, so the playfield floats over the TV's own
 background instead of sitting in a black rectangle.

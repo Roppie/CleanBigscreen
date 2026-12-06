@@ -309,197 +309,492 @@ function update(dt) {
 }
 
 // -------------------------------------------------------------- teken -----
-function roundRect(x, y, w, h, r) {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + w, y, x + w, y + h, r);
-  ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r);
-  ctx.arcTo(x, y, x + w, y, r);
-  ctx.closePath();
+function rrect(g, x, y, w, h, r) {
+  g.beginPath();
+  g.moveTo(x + r, y);
+  g.arcTo(x + w, y, x + w, y + h, r);
+  g.arcTo(x + w, y + h, x, y + h, r);
+  g.arcTo(x, y + h, x, y, r);
+  g.arcTo(x, y, x + w, y, r);
+  g.closePath();
+}
+function roundRect(x, y, w, h, r) { rrect(ctx, x, y, w, h, r); }
+
+function newCanvas(w, h) {
+  if (typeof document.createElement !== "function") return null;
+  const c = document.createElement("canvas");
+  if (!c || typeof c.getContext !== "function") return null;
+  c.width = w; c.height = h;
+  return c;
+}
+
+// Het bord staat vast: glas, gaas, poorten en lampjes worden één keer op een
+// eigen canvas gezet en daarna als plaatje gekopieerd. Op een Raspberry Pi
+// scheelt dat elke frame honderden tekenopdrachten.
+const PAD = 34;
+let boardArt = null;
+
+function arrowH(g, x, y, dir, s) {
+  // dir -1 wijst naar links, 1 naar rechts; de punt staat buiten het bord
+  const ax = x + dir * s;
+  g.beginPath();
+  g.moveTo(ax - dir * s * 1.3, y - s * 1.15);
+  g.lineTo(ax, y);
+  g.lineTo(ax - dir * s * 1.3, y + s * 1.15);
+  g.stroke();
+}
+function arrowV(g, x, y, dir, s) {
+  const ay = y + dir * s;
+  g.beginPath();
+  g.moveTo(x - s * 1.15, ay - dir * s * 1.3);
+  g.lineTo(x, ay);
+  g.lineTo(x + s * 1.15, ay - dir * s * 1.3);
+  g.stroke();
+}
+
+function paintPortals(g, bx, by) {
+  const deep = 58;
+  // zachte gloed vanaf elke rand naar binnen: hier loopt de slang door
+  let lg = g.createLinearGradient(bx, 0, bx + deep, 0);
+  lg.addColorStop(0, "rgba(125,255,179,.17)");
+  lg.addColorStop(1, "rgba(125,255,179,0)");
+  g.fillStyle = lg; g.fillRect(bx, by, deep, BOARD.h);
+
+  let rg = g.createLinearGradient(bx + BOARD.w, 0, bx + BOARD.w - deep, 0);
+  rg.addColorStop(0, "rgba(125,255,179,.17)");
+  rg.addColorStop(1, "rgba(125,255,179,0)");
+  g.fillStyle = rg; g.fillRect(bx + BOARD.w - deep, by, deep, BOARD.h);
+
+  let tg = g.createLinearGradient(0, by, 0, by + deep);
+  tg.addColorStop(0, "rgba(126,200,255,.13)");
+  tg.addColorStop(1, "rgba(126,200,255,0)");
+  g.fillStyle = tg; g.fillRect(bx, by, BOARD.w, deep);
+
+  let bg = g.createLinearGradient(0, by + BOARD.h, 0, by + BOARD.h - deep);
+  bg.addColorStop(0, "rgba(126,200,255,.13)");
+  bg.addColorStop(1, "rgba(126,200,255,0)");
+  g.fillStyle = bg; g.fillRect(bx, by + BOARD.h - deep, BOARD.w, deep);
+
+  // pijltjes: "hier ga je eruit en kom je er aan de overkant weer in"
+  g.lineWidth = 2.2; g.lineCap = "round"; g.lineJoin = "round";
+  g.strokeStyle = "rgba(125,255,179,.30)";
+  for (let i = 1; i < ROWS; i += 4) {
+    const y = by + i * CELL + CELL / 2;
+    arrowH(g, bx + 13, y, -1, 5);
+    arrowH(g, bx + BOARD.w - 13, y, 1, 5);
+  }
+  g.strokeStyle = "rgba(126,200,255,.26)";
+  for (let i = 1; i < COLS; i += 4) {
+    const x = bx + i * CELL + CELL / 2;
+    arrowV(g, x, by + 13, -1, 5);
+    arrowV(g, x, by + BOARD.h - 13, 1, 5);
+  }
+}
+
+function paintBoard(g) {
+  const W = BOARD.w + PAD * 2, H = BOARD.h + PAD * 2;
+  const bx = PAD, by = PAD;
+
+  // behuizing met zachte glans
+  const cg = g.createLinearGradient(0, 0, 0, H);
+  cg.addColorStop(0, "#16283a");
+  cg.addColorStop(0.45, "#0d1826");
+  cg.addColorStop(1, "#070c13");
+  g.fillStyle = cg;
+  rrect(g, 0, 0, W, H, 30); g.fill();
+  g.strokeStyle = "rgba(150,220,255,.14)"; g.lineWidth = 2;
+  rrect(g, 0, 0, W, H, 30); g.stroke();
+  g.strokeStyle = "rgba(255,255,255,.05)"; g.lineWidth = 1;
+  rrect(g, 5, 5, W - 10, H - 10, 26); g.stroke();
+
+  g.save();
+  rrect(g, bx, by, BOARD.w, BOARD.h, 18);
+  g.clip();
+
+  const fg = g.createLinearGradient(bx, by, bx, by + BOARD.h);
+  fg.addColorStop(0, "#122232");
+  fg.addColorStop(0.55, "#0b1521");
+  fg.addColorStop(1, "#060a11");
+  g.fillStyle = fg;
+  g.fillRect(bx, by, BOARD.w, BOARD.h);
+
+  // gaas
+  g.strokeStyle = "rgba(255,255,255,.025)"; g.lineWidth = 1;
+  for (let i = 1; i < COLS; i++) {
+    g.beginPath(); g.moveTo(bx + i * CELL, by); g.lineTo(bx + i * CELL, by + BOARD.h); g.stroke();
+  }
+  for (let j = 1; j < ROWS; j++) {
+    g.beginPath(); g.moveTo(bx, by + j * CELL); g.lineTo(bx + BOARD.w, by + j * CELL); g.stroke();
+  }
+  g.fillStyle = "rgba(125,255,179,.055)";
+  for (let y = 0; y <= ROWS; y++) {
+    for (let x = 0; x <= COLS; x++) {
+      g.beginPath(); g.arc(bx + x * CELL, by + y * CELL, 1.3, 0, Math.PI * 2); g.fill();
+    }
+  }
+
+  // licht van boven + vignet, zodat het bord diepte krijgt
+  const lg = g.createRadialGradient(bx + BOARD.w * 0.5, by + BOARD.h * 0.15, 20,
+                                    bx + BOARD.w * 0.5, by + BOARD.h * 0.15, BOARD.w * 0.72);
+  lg.addColorStop(0, "rgba(140,220,255,.10)");
+  lg.addColorStop(1, "rgba(140,220,255,0)");
+  g.fillStyle = lg; g.fillRect(bx, by, BOARD.w, BOARD.h);
+
+  const vg = g.createRadialGradient(bx + BOARD.w * 0.5, by + BOARD.h * 0.5, BOARD.h * 0.28,
+                                    bx + BOARD.w * 0.5, by + BOARD.h * 0.5, BOARD.w * 0.66);
+  vg.addColorStop(0, "rgba(0,0,0,0)");
+  vg.addColorStop(1, "rgba(0,0,0,.55)");
+  g.fillStyle = vg; g.fillRect(bx, by, BOARD.w, BOARD.h);
+
+  paintPortals(g, bx, by);
+  g.restore();
+
+  g.strokeStyle = "rgba(125,255,179,.20)"; g.lineWidth = 2;
+  rrect(g, bx, by, BOARD.w, BOARD.h, 18); g.stroke();
+  g.strokeStyle = "rgba(255,255,255,.045)"; g.lineWidth = 1;
+  rrect(g, bx + 5, by + 5, BOARD.w - 10, BOARD.h - 10, 14); g.stroke();
 }
 
 function drawBoard() {
-  const g = ctx.createLinearGradient(0, BOARD.y, 0, BOARD.y + BOARD.h);
-  g.addColorStop(0, "#0e1a29");
-  g.addColorStop(1, "#080e18");
-  ctx.fillStyle = g;
-  roundRect(BOARD.x - 14, BOARD.y - 14, BOARD.w + 28, BOARD.h + 28, 22);
-  ctx.fill();
-  ctx.strokeStyle = "#1d3149"; ctx.lineWidth = 3; ctx.stroke();
-
-  // zachte pijltjes op de randen: hier gaat de slang door naar de overkant
-  ctx.strokeStyle = "rgba(125,255,179,.16)"; ctx.lineWidth = 3; ctx.lineCap = "round";
-  const mx = BOARD.x + BOARD.w / 2, my = BOARD.y + BOARD.h / 2;
-  for (const [x1, y1, x2, y2] of [
-    [BOARD.x, my - 16, BOARD.x, my + 16], [BOARD.x + BOARD.w, my - 16, BOARD.x + BOARD.w, my + 16],
-    [mx - 16, BOARD.y, mx + 16, BOARD.y], [mx - 16, BOARD.y + BOARD.h, mx + 16, BOARD.y + BOARD.h],
-  ]) {
-    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+  if (!boardArt) {
+    boardArt = newCanvas(BOARD.w + PAD * 2, BOARD.h + PAD * 2);
+    if (boardArt) paintBoard(boardArt.getContext("2d"));
   }
-
-  // dambord + stippen: goedkoop te tekenen, geeft het bord diepte
-  for (let y = 0; y < ROWS; y++) {
-    for (let x = 0; x < COLS; x++) {
-      if ((x + y) % 2 === 0) {
-        ctx.fillStyle = "rgba(255,255,255,.014)";
-        ctx.fillRect(BOARD.x + x * CELL, BOARD.y + y * CELL, CELL, CELL);
-      }
-    }
+  if (boardArt) {
+    ctx.drawImage(boardArt, BOARD.x - PAD, BOARD.y - PAD);
+  } else {
+    ctx.save();
+    ctx.translate(BOARD.x - PAD, BOARD.y - PAD);
+    paintBoard(ctx);
+    ctx.restore();
   }
 }
 
 function drawFood() {
   const fx = BOARD.x + game.food.x * CELL + CELL / 2;
   const fy = BOARD.y + game.food.y * CELL + CELL / 2;
-  const pulse = 1 + Math.sin(game.t * 6) * 0.08;
+  const pulse = 1 + Math.sin(game.t * 5) * 0.06;
 
-  ctx.fillStyle = "rgba(255,95,109,.12)";
-  ctx.beginPath(); ctx.arc(fx, fy, CELL * 0.62 * pulse, 0, Math.PI * 2); ctx.fill();
+  // gloed op het bord
+  const halo = ctx.createRadialGradient(fx, fy, 2, fx, fy, CELL * 1.1);
+  halo.addColorStop(0, "rgba(255,95,109,.30)");
+  halo.addColorStop(0.45, "rgba(255,95,109,.10)");
+  halo.addColorStop(1, "rgba(255,95,109,0)");
+  ctx.fillStyle = halo;
+  ctx.beginPath(); ctx.arc(fx, fy, CELL * 1.1 * pulse, 0, Math.PI * 2); ctx.fill();
 
-  const rg = ctx.createRadialGradient(fx, fy, 2, fx, fy, CELL * 0.55 * pulse);
-  rg.addColorStop(0, "#ffd9d9");
-  rg.addColorStop(0.5, "#ff5f6d");
-  rg.addColorStop(1, "#7a1220");
-  ctx.fillStyle = rg;
-  ctx.beginPath(); ctx.arc(fx, fy, CELL * 0.38 * pulse, 0, Math.PI * 2); ctx.fill();
+  // appeltje: twee bollen zodat hij niet plat oogt
+  const r = CELL * 0.34 * pulse;
+  const body = ctx.createRadialGradient(fx - r * 0.45, fy - r * 0.55, r * 0.15, fx, fy, r * 1.15);
+  body.addColorStop(0, "#fff1f1");
+  body.addColorStop(0.35, "#ff8a93");
+  body.addColorStop(0.75, "#e03448");
+  body.addColorStop(1, "#7d1224");
+  ctx.fillStyle = body;
+  ctx.beginPath();
+  ctx.ellipse(fx, fy + r * 0.12, r * 1.05, r, 0, 0, Math.PI * 2);
+  ctx.fill();
 
-  // steeltje
-  ctx.strokeStyle = "#4d8b52"; ctx.lineWidth = 2.5; ctx.lineCap = "round";
-  ctx.beginPath(); ctx.moveTo(fx, fy - CELL * 0.33);
-  ctx.quadraticCurveTo(fx + 5, fy - CELL * 0.5, fx + 9, fy - CELL * 0.46);
+  // glans
+  ctx.fillStyle = "rgba(255,255,255,.75)";
+  ctx.beginPath();
+  ctx.ellipse(fx - r * 0.38, fy - r * 0.42, r * 0.26, r * 0.16, -0.7, 0, Math.PI * 2);
+  ctx.fill();
+
+  // steeltje + blaadje
+  ctx.strokeStyle = "#6b4a2a"; ctx.lineWidth = 2.6; ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(fx, fy - r * 0.9);
+  ctx.quadraticCurveTo(fx + 3, fy - r * 1.5, fx + 2, fy - r * 1.8);
   ctx.stroke();
+  ctx.fillStyle = "#4fbf7a";
+  ctx.beginPath();
+  ctx.ellipse(fx + r * 0.55, fy - r * 1.55, r * 0.42, r * 0.2, -0.55, 0, Math.PI * 2);
+  ctx.fill();
 
   if (game.gold) {
     const gx = BOARD.x + game.gold.x * CELL + CELL / 2;
     const gy = BOARD.y + game.gold.y * CELL + CELL / 2;
-    const gp = 1 + Math.sin(game.t * 9) * 0.12;
+    const gp = 1 + Math.sin(game.t * 7) * 0.08;
     const fade = Math.min(1, game.goldT / 1.5);
 
     ctx.save();
     ctx.globalAlpha = fade;
-    ctx.fillStyle = "rgba(255,209,102,.16)";
-    ctx.beginPath(); ctx.arc(gx, gy, CELL * 0.8 * gp, 0, Math.PI * 2); ctx.fill();
-    const gg = ctx.createRadialGradient(gx, gy, 2, gx, gy, CELL * 0.5);
-    gg.addColorStop(0, "#fff6d6");
-    gg.addColorStop(0.5, "#ffd166");
-    gg.addColorStop(1, "#a86a10");
+
+    const gh = ctx.createRadialGradient(gx, gy, 2, gx, gy, CELL * 1.25);
+    gh.addColorStop(0, "rgba(255,209,102,.40)");
+    gh.addColorStop(0.5, "rgba(255,209,102,.12)");
+    gh.addColorStop(1, "rgba(255,209,102,0)");
+    ctx.fillStyle = gh;
+    ctx.beginPath(); ctx.arc(gx, gy, CELL * 1.25 * gp, 0, Math.PI * 2); ctx.fill();
+
+    const gg = ctx.createRadialGradient(gx - 5, gy - 6, 1, gx, gy, CELL * 0.46 * gp);
+    gg.addColorStop(0, "#fffbe8");
+    gg.addColorStop(0.4, "#ffd977");
+    gg.addColorStop(0.8, "#e0a21e");
+    gg.addColorStop(1, "#8a5c07");
     ctx.fillStyle = gg;
     ctx.beginPath(); ctx.arc(gx, gy, CELL * 0.42 * gp, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = "rgba(255,255,255,.85)"; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(gx, gy, CELL * 0.3, -1.1, 1.4); ctx.stroke();
+
+    // sterretjes twinkelen
+    ctx.strokeStyle = "rgba(255,252,230,.9)"; ctx.lineWidth = 1.6;
+    for (let i = 0; i < 3; i++) {
+      const a = game.t * 1.6 + (i * Math.PI * 2) / 3;
+      const sx = gx + Math.cos(a) * CELL * 0.62;
+      const sy = gy + Math.sin(a) * CELL * 0.62;
+      const s = 3 + Math.sin(game.t * 6 + i) * 1.4;
+      ctx.beginPath();
+      ctx.moveTo(sx - s, sy); ctx.lineTo(sx + s, sy);
+      ctx.moveTo(sx, sy - s); ctx.lineTo(sx, sy + s);
+      ctx.stroke();
+    }
     ctx.restore();
   }
-}
-
-function segColor(i, n) {
-  if (i === 0) return "#7dffb3";
-  const k = i / Math.max(1, n - 1);
-  return `hsl(${152 - k * 26} 70% ${56 - k * 20}%)`;
 }
 
 function cellCenter(s) {
   return { x: BOARD.x + s.x * CELL + CELL / 2, y: BOARD.y + s.y * CELL + CELL / 2 };
 }
 
+// Een segment dat aan de andere rand van het bord ligt dan zijn buurman
+// schuiven we een bordbreedte op: zo wordt het lijf één doorlopende lijn en
+// staat de twee helften netjes tegenover elkaar in plaats van dwars over het
+// bord. Dat was de bug: het lijf trok een streep van links naar rechts.
+function shifted(a, b) {
+  let x = b.x, y = b.y;
+  if (b.x - a.x > CELL) x -= COLS * CELL;
+  if (a.x - b.x > CELL) x += COLS * CELL;
+  if (b.y - a.y > CELL) y -= ROWS * CELL;
+  if (a.y - b.y > CELL) y += ROWS * CELL;
+  return { x, y };
+}
+
 function drawSnake() {
   const n = game.snake.length;
   if (!n) return;
+  const pts = game.snake.map(cellCenter);
 
-  // lijf: één lijn door alle segmentcentra, per segment zijn eigen kleur, zodat
-  // de slang een doorlopend lijf krijgt in plaats van losse blokjes
-  ctx.lineCap = "round";
-  ctx.lineJoin = "round";
-  // eerst een donkere rand onder het hele lijf, dan de kleur erbovenop
-  for (let pass = 0; pass < 2; pass++) {
-    for (let i = n - 1; i >= 1; i--) {
-      const a = cellCenter(game.snake[i]);
-      const b = cellCenter(game.snake[i - 1]);
-      const k = i / Math.max(1, n - 1);
-      ctx.strokeStyle = pass === 0 ? "rgba(2,20,10,.55)" : segColor(i, n);
-      ctx.lineWidth = CELL * (0.84 - k * 0.28) + (pass === 0 ? 4 : 0);
-      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+  // breedte van kop naar staart: één vloeiende tapsheid
+  const width = (k) => CELL * (0.86 - k * 0.30);
+  const head = pts[0];
+
+  // Het lijf als één lint (links- en rechtsrand van de slang), met de
+  // paniekbogen op de rand doormidden geknipt. Zo blijft het één geheel in
+  // plaats van losse bolletjes, en gaat de slang netjes door de rand.
+  const paths = [];
+  let cur = [{ x: pts[0].x, y: pts[0].y, k: 0 }];
+  for (let i = 1; i < n; i++) {
+    const k = i / Math.max(1, n - 1);
+    const a = pts[i - 1], b = pts[i];
+    const wrap = Math.abs(b.x - a.x) > CELL || Math.abs(b.y - a.y) > CELL;
+    if (!wrap) { cur.push({ x: b.x, y: b.y, k }); continue; }
+    cur.push({ ...shifted(a, b), k });          // verdwijnt aan deze kant
+    paths.push(cur);
+    cur = [{ ...shifted(b, a), k }, { x: b.x, y: b.y, k }];
+  }
+  paths.push(cur);
+
+  ctx.save();
+  rrect(ctx, BOARD.x, BOARD.y, BOARD.w, BOARD.h, 18);
+  ctx.clip();
+
+  // kleur loopt van kop naar staart mee met het lijf
+  const toneOf = (k) => `hsl(${150 - k * 26} ${70 - k * 4}% ${57 - k * 20}%)`;
+
+  const edges = (pts) => {
+    const left = [], right = [];
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i];
+      const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
+      let dx = b.x - a.x, dy = b.y - a.y;
+      const len = Math.hypot(dx, dy) || 1;
+      const r = width(p.k) / 2;
+      left.push([p.x - dy / len * r, p.y + dx / len * r]);
+      right.push([p.x + dy / len * r, p.y - dx / len * r]);
+    }
+    return { left, right };
+  };
+
+  for (const p of paths) {
+    if (p.length < 2) continue;
+    const { left, right } = edges(p);
+
+    // donkere rand als één geheel
+    ctx.beginPath();
+    ctx.moveTo(left[0][0], left[0][1]);
+    for (let i = 1; i < left.length; i++) ctx.lineTo(left[i][0], left[i][1]);
+    for (let i = right.length - 1; i >= 0; i--) ctx.lineTo(right[i][0], right[i][1]);
+    ctx.closePath();
+    ctx.lineJoin = "round";
+    ctx.strokeStyle = "rgba(2,18,11,.9)";
+    ctx.lineWidth = 6;
+    ctx.stroke();
+
+    // het lijf zelf, per stukje van kleur verlopend
+    for (let i = 1; i < p.length; i++) {
+      const g = ctx.createLinearGradient(p[i - 1].x, p[i - 1].y, p[i].x, p[i].y);
+      g.addColorStop(0, toneOf(p[i - 1].k));
+      g.addColorStop(1, toneOf(p[i].k));
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.moveTo(left[i - 1][0], left[i - 1][1]);
+      ctx.lineTo(left[i][0], left[i][1]);
+      ctx.lineTo(right[i][0], right[i][1]);
+      ctx.lineTo(right[i - 1][0], right[i - 1][1]);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // ronde knikken + afgeronde staart
+    for (const q of p) {
+      ctx.fillStyle = toneOf(q.k);
+      ctx.beginPath(); ctx.arc(q.x, q.y, width(q.k) / 2, 0, Math.PI * 2); ctx.fill();
     }
   }
 
-  // kop
-  const h = cellCenter(game.snake[0]);
-  if (game.combo > 1) {
-    ctx.fillStyle = `rgba(255,209,102,${0.06 + game.combo * 0.025})`;
-    ctx.beginPath(); ctx.arc(h.x, h.y, CELL * 0.72, 0, Math.PI * 2); ctx.fill();
+  // glans bovenop het lijf: één lichte lijn die de vorm laat leven
+  ctx.strokeStyle = "rgba(255,255,255,.16)";
+  ctx.lineWidth = CELL * 0.16;
+  ctx.lineCap = "round";
+  for (const p of paths) {
+    if (p.length < 2) continue;
+    ctx.beginPath();
+    for (let i = 0; i < p.length; i++) {
+      const q = p[i];
+      const a = p[Math.max(0, i - 1)], b = p[Math.min(p.length - 1, i + 1)];
+      const dx = b.x - a.x, dy = b.y - a.y;
+      const len = Math.hypot(dx, dy) || 1;
+      const r = width(q.k) * 0.24;
+      const x = q.x - dy / len * r, y = q.y + dx / len * r;
+      i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+    }
+    ctx.stroke();
   }
-  ctx.fillStyle = "#7dffb3";
-  roundRect(h.x - CELL / 2 + 1.5, h.y - CELL / 2 + 1.5, CELL - 3, CELL - 3, 11);
+  ctx.restore();
+
+  // kop
+  const dir = game.dir;
+  const face = Math.atan2(dir.y, dir.x);
+  if (game.combo > 1) {
+    const gg = ctx.createRadialGradient(head.x, head.y, 2, head.x, head.y, CELL * 1.15);
+    gg.addColorStop(0, `rgba(255,209,102,${0.10 + game.combo * 0.03})`);
+    gg.addColorStop(1, "rgba(255,209,102,0)");
+    ctx.fillStyle = gg;
+    ctx.beginPath(); ctx.arc(head.x, head.y, CELL * 1.15, 0, Math.PI * 2); ctx.fill();
+  }
+
+  ctx.save();
+  ctx.translate(head.x, head.y);
+  ctx.rotate(face);
+  const hw = CELL * 0.52, hh = CELL * 0.45;
+  const hg = ctx.createRadialGradient(-hw * 0.25, -hh * 0.55, 2, 0, 0, hw * 1.15);
+  hg.addColorStop(0, "#d3ffe4");
+  hg.addColorStop(0.4, "#8dffc0");
+  hg.addColorStop(1, "#2f9d68");
+  ctx.fillStyle = hg;
+  rrect(ctx, -hw, -hh, hw * 2, hh * 2, hh * 0.92);
   ctx.fill();
-  ctx.strokeStyle = "rgba(255,255,255,.45)"; ctx.lineWidth = 2;
-  roundRect(h.x - CELL / 2 + 1.5, h.y - CELL / 2 + 1.5, CELL - 3, CELL - 3, 11);
+  ctx.strokeStyle = "rgba(255,255,255,.45)"; ctx.lineWidth = 1.6;
+  rrect(ctx, -hw, -hh, hw * 2, hh * 2, hh * 0.92);
   ctx.stroke();
 
-  const ox = game.dir.x * 5, oy = game.dir.y * 5;
-  ctx.fillStyle = "#04240f";
-  for (const side of [-1, 1]) {
+  // ogen, aan de voorkant van de kop
+  for (const sy of [-1, 1]) {
+    ctx.fillStyle = "rgba(255,255,255,.96)";
     ctx.beginPath();
-    ctx.arc(h.x + ox + (game.dir.x ? 0 : side * 6), h.y + oy + (game.dir.y ? 0 : side * 6),
-      2.8, 0, Math.PI * 2);
+    ctx.ellipse(hw * 0.32, sy * hh * 0.48, hw * 0.20, hh * 0.21, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#06280f";
+    ctx.beginPath();
+    ctx.ellipse(hw * 0.40, sy * hh * 0.48, hw * 0.10, hh * 0.12, 0, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  // tongetje
-  ctx.strokeStyle = "#ff5f6d"; ctx.lineWidth = 2;
-  const flick = Math.sin(game.t * 10) > 0.6 ? 6 : 3;
-  ctx.beginPath();
-  ctx.moveTo(h.x + game.dir.x * 13, h.y + game.dir.y * 13);
-  ctx.lineTo(h.x + game.dir.x * (13 + flick) + (game.dir.x ? 0 : 4),
-             h.y + game.dir.y * (13 + flick) + (game.dir.y ? 0 : 4));
-  ctx.stroke();
+  // tong
+  if (Math.sin(game.t * 9) > 0.3) {
+    ctx.strokeStyle = "#ff6072"; ctx.lineWidth = 2.2; ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(hw * 0.92, 0);
+    ctx.lineTo(hw * 1.32, 0);
+    ctx.moveTo(hw * 1.32, 0);
+    ctx.lineTo(hw * 1.48, -3.4);
+    ctx.moveTo(hw * 1.32, 0);
+    ctx.lineTo(hw * 1.48, 3.4);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function glassPanel(x, y, w, h, r, alpha) {
+  ctx.fillStyle = `rgba(10,19,30,${alpha === undefined ? 0.62 : alpha})`;
+  roundRect(x, y, w, h, r); ctx.fill();
+  ctx.strokeStyle = "rgba(255,255,255,.07)"; ctx.lineWidth = 1.5;
+  roundRect(x, y, w, h, r); ctx.stroke();
 }
 
 function drawHUD() {
+  const bx = BOARD.x, bw = BOARD.w, by = BOARD.y;
+
+  // score links
+  glassPanel(bx - 6, by - 130, 244, 96, 20);
   ctx.textAlign = "left";
-  ctx.fillStyle = "#5d7a9e"; ctx.font = "600 20px system-ui";
-  ctx.fillText("SCORE", BOARD.x, 52);
-  ctx.fillStyle = "#eaf3ff"; ctx.font = "800 56px system-ui";
-  ctx.fillText(String(game.score), BOARD.x - 2, 108);
+  ctx.fillStyle = "#5d7a9e"; ctx.font = "700 17px system-ui";
+  ctx.fillText("SCORE", bx + 16, by - 100);
+  ctx.fillStyle = "#eaf3ff"; ctx.font = "800 54px system-ui";
+  ctx.fillText(String(game.score), bx + 14, by - 48);
 
+  // record rechts
+  glassPanel(bx + bw - 238, by - 130, 244, 96, 20);
   ctx.textAlign = "right";
-  ctx.fillStyle = "#5d7a9e"; ctx.font = "600 20px system-ui";
-  ctx.fillText("BEST", BOARD.x + BOARD.w, 52);
-  ctx.fillStyle = "#9fd8ff"; ctx.font = "800 40px system-ui";
-  ctx.fillText(String(game.best), BOARD.x + BOARD.w + 2, 100);
+  ctx.fillStyle = "#5d7a9e"; ctx.font = "700 17px system-ui";
+  ctx.fillText("BEST", bx + bw - 16, by - 100);
+  ctx.fillStyle = "#9fd8ff"; ctx.font = "800 44px system-ui";
+  ctx.fillText(String(game.best), bx + bw - 14, by - 50);
 
-  // combo-meter
+  // midden: snelheid + combo
+  const cx = bx + bw / 2;
+  ctx.textAlign = "center";
   if (game.combo > 1) {
-    const w = 210, x = BOARD.x + BOARD.w / 2 - w / 2, y = 76;
-    const k = Math.max(0, game.comboLeft / COMBO_WINDOW);
+    ctx.fillStyle = `rgba(255,209,102,${0.9})`;
+    ctx.font = "800 30px system-ui";
+    ctx.fillText(`COMBO ×${game.combo}`, cx, by - 88);
+
+    const w = 260, x = cx - w / 2, y = by - 72;
     ctx.fillStyle = "rgba(255,255,255,.10)";
-    roundRect(x, y, w, 12, 6); ctx.fill();
-    ctx.fillStyle = "#ffd166";
-    roundRect(x, y, w * k, 12, 6); ctx.fill();
-    ctx.textAlign = "center";
-    ctx.fillStyle = "#ffd166"; ctx.font = "800 26px system-ui";
-    ctx.fillText(`COMBO ×${game.combo}`, BOARD.x + BOARD.w / 2, 60);
+    roundRect(x, y, w, 10, 5); ctx.fill();
+    const k = Math.max(0, Math.min(1, game.comboLeft / COMBO_WINDOW));
+    const cg = ctx.createLinearGradient(x, 0, x + w, 0);
+    cg.addColorStop(0, "#ffb347");
+    cg.addColorStop(1, "#ffd166");
+    ctx.fillStyle = cg;
+    roundRect(x, y, w * k, 10, 5); ctx.fill();
+  } else {
+    ctx.fillStyle = "rgba(159,216,255,.30)"; ctx.font = "800 24px system-ui";
+    ctx.fillText("C L E A N   B I G S C R E E N", cx, by - 82);
   }
 
-  // snelheid
-  ctx.textAlign = "center";
   ctx.fillStyle = "#3f5878"; ctx.font = "600 16px system-ui";
   ctx.fillText(`${T("speed", "snelheid")} ${(150 / game.interval).toFixed(1)}×` +
-    ` · ${T("edges wrap", "randen lopen door")}`,
-    BOARD.x + BOARD.w / 2, BOARD.y + BOARD.h + 34);
+    ` · ${T("edges wrap, no walls", "randen lopen door, geen muren")}`,
+    cx, by + BOARD.h + 40);
 }
 
 function drawOverlays() {
   for (const p of game.pops) {
     const k = p.life / p.max;
+    const a = Math.min(1, k * 1.4);
     ctx.textAlign = "center";
-    ctx.fillStyle = `hsla(${p.hue} 92% 65% / ${Math.min(1, k * 1.4)})`;
-    ctx.font = "800 24px system-ui";
-    ctx.fillText(p.text, p.x, p.y - (1 - k) * 42);
+    ctx.font = "800 26px system-ui";
+    ctx.lineWidth = 4; ctx.strokeStyle = `rgba(4,10,16,${a * 0.8})`;
+    ctx.strokeText(p.text, p.x, p.y - (1 - k) * 46);
+    ctx.fillStyle = `hsla(${p.hue} 95% 68% / ${a})`;
+    ctx.fillText(p.text, p.x, p.y - (1 - k) * 46);
   }
 
   for (const p of game.particles) {
-    ctx.fillStyle = `hsla(${p.hue} 95% 68% / ${Math.min(1, p.life / p.max)})`;
-    ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2); ctx.fill();
+    const a = Math.min(1, p.life / p.max);
+    ctx.fillStyle = `hsla(${p.hue} 95% 70% / ${a})`;
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.size * (0.5 + a * 0.6), 0, Math.PI * 2); ctx.fill();
   }
 
   let msg = null, sub = null, sub2 = null;
@@ -512,40 +807,45 @@ function drawOverlays() {
   }
   if (!msg) return;
 
-  ctx.fillStyle = "rgba(4,8,14,.74)";
-  roundRect(BOARD.x, BOARD.y - 14, BOARD.w, BOARD.h + 28, 18); ctx.fill();
+  const x = BOARD.x, y = BOARD.y - 6, w = BOARD.w, h = BOARD.h + 12;
+  ctx.save();
+  ctx.fillStyle = "rgba(5,10,17,.80)";
+  roundRect(x, y, w, h, 20); ctx.fill();
+  ctx.strokeStyle = "rgba(125,255,179,.12)"; ctx.lineWidth = 1.5;
+  roundRect(x, y, w, h, 20); ctx.stroke();
+  ctx.restore();
 
+  const cx = BOARD.x + BOARD.w / 2, cy = BOARD.y + BOARD.h / 2;
   ctx.textAlign = "center";
   ctx.fillStyle = game.newRecord ? "#ffd166" : "#7dffb3";
-  ctx.font = "800 70px system-ui";
-  ctx.fillText(msg, BOARD.x + BOARD.w / 2, BOARD.y + BOARD.h / 2 - 96);
+  ctx.font = "800 72px system-ui";
+  ctx.fillText(msg, cx, cy - 92);
 
   ctx.fillStyle = "#cfe0f5"; ctx.font = "600 27px system-ui";
-  ctx.fillText(sub, BOARD.x + BOARD.w / 2, BOARD.y + BOARD.h / 2 - 34);
+  ctx.fillText(sub, cx, cy - 34);
 
   if (game.newRecord) {
     ctx.fillStyle = "#ffd166"; ctx.font = "800 26px system-ui";
-    ctx.fillText(T("NEW RECORD!", "NIEUW RECORD!"), BOARD.x + BOARD.w / 2, BOARD.y + BOARD.h / 2 + 6);
+    ctx.fillText(T("NEW RECORD!", "NIEUW RECORD!"), cx, cy + 6);
   }
 
   if (game.scores.length > 1) {
-    ctx.fillStyle = "#5d7a9e"; ctx.font = "600 19px system-ui";
-    ctx.fillText(T("BEST SCORES", "BESTE SCORES"), BOARD.x + BOARD.w / 2, BOARD.y + BOARD.h / 2 + 52);
+    ctx.fillStyle = "#5d7a9e"; ctx.font = "700 18px system-ui";
+    ctx.fillText(T("BEST SCORES", "BESTE SCORES"), cx, cy + 54);
     ctx.font = "700 22px system-ui";
     for (let i = 0; i < game.scores.length && i < 5; i++) {
       ctx.fillStyle = i === 0 ? "#ffd166" : "#9fd8ff";
-      ctx.fillText(`${i + 1}. ${game.scores[i]}`, BOARD.x + BOARD.w / 2,
-        BOARD.y + BOARD.h / 2 + 84 + i * 30);
+      ctx.fillText(`${i + 1}.  ${game.scores[i]}`, cx, cy + 86 + i * 30);
     }
   }
 
   if (sub2) {
     ctx.fillStyle = "#cfe0f5"; ctx.font = "600 24px system-ui";
-    ctx.fillText(sub2, BOARD.x + BOARD.w / 2, BOARD.y + BOARD.h - 34);
+    ctx.fillText(sub2, cx, y + h - 30);
   }
 
   if (game.flash > 0) {
-    ctx.fillStyle = `rgba(255,95,109,${game.flash * 0.5})`;
+    ctx.fillStyle = `rgba(255,95,109,${game.flash * 0.45})`;
     ctx.fillRect(0, 0, cv.width, cv.height);
   }
 }
