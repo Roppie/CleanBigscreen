@@ -40,6 +40,17 @@ const LANG = ((new URLSearchParams(location.search).get("lang") || navigator.lan
 const T = (en, nl) => (LANG === "nl" ? nl : en);
 document.documentElement.lang = LANG;
 
+// ?bg=file:///…jpg — de wazige Plasma-achtergrond die game-open meegeeft, zodat
+// het spel op de echte achtergrond van de TV lijkt te zweven.
+const BG = new URLSearchParams(location.search).get("bg");
+if (BG) {
+  document.documentElement.style.background = "#05070c";
+  document.body.style.backgroundImage =
+    `radial-gradient(ellipse at 50% 45%, rgba(5,7,12,.42), rgba(5,7,12,.86)), url("${BG}")`;
+  document.body.style.backgroundSize = "cover";
+  document.body.style.backgroundPosition = "center";
+}
+
 document.getElementById("hint").innerHTML =
   `<kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> ` + T("steer", "sturen") +
   ` · <kbd>Enter</kbd> ` + T("restart", "opnieuw") +
@@ -198,10 +209,13 @@ function tick() {
   }
   game.dir = game.next;
 
-  const head = { x: game.snake[0].x + game.dir.x, y: game.snake[0].y + game.dir.y };
+  // de randen zijn doorlopend: eruit aan de ene kant is erin aan de andere
+  const head = {
+    x: (game.snake[0].x + game.dir.x + COLS) % COLS,
+    y: (game.snake[0].y + game.dir.y + ROWS) % ROWS,
+  };
 
-  if (head.x < 0 || head.y < 0 || head.x >= COLS || head.y >= ROWS ||
-      game.snake.some((s) => s.x === head.x && s.y === head.y)) {
+  if (game.snake.some((s) => s.x === head.x && s.y === head.y)) {
     game.state = "over";
     game.shake = 14;
     game.flash = 0.5;
@@ -313,6 +327,16 @@ function drawBoard() {
   roundRect(BOARD.x - 14, BOARD.y - 14, BOARD.w + 28, BOARD.h + 28, 22);
   ctx.fill();
   ctx.strokeStyle = "#1d3149"; ctx.lineWidth = 3; ctx.stroke();
+
+  // zachte pijltjes op de randen: hier gaat de slang door naar de overkant
+  ctx.strokeStyle = "rgba(125,255,179,.16)"; ctx.lineWidth = 3; ctx.lineCap = "round";
+  const mx = BOARD.x + BOARD.w / 2, my = BOARD.y + BOARD.h / 2;
+  for (const [x1, y1, x2, y2] of [
+    [BOARD.x, my - 16, BOARD.x, my + 16], [BOARD.x + BOARD.w, my - 16, BOARD.x + BOARD.w, my + 16],
+    [mx - 16, BOARD.y, mx + 16, BOARD.y], [mx - 16, BOARD.y + BOARD.h, mx + 16, BOARD.y + BOARD.h],
+  ]) {
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+  }
 
   // dambord + stippen: goedkoop te tekenen, geeft het bord diepte
   for (let y = 0; y < ROWS; y++) {
@@ -459,7 +483,8 @@ function drawHUD() {
   // snelheid
   ctx.textAlign = "center";
   ctx.fillStyle = "#3f5878"; ctx.font = "600 16px system-ui";
-  ctx.fillText(`${T("speed", "snelheid")} ${(150 / game.interval).toFixed(1)}×`,
+  ctx.fillText(`${T("speed", "snelheid")} ${(150 / game.interval).toFixed(1)}×` +
+    ` · ${T("edges wrap", "randen lopen door")}`,
     BOARD.x + BOARD.w / 2, BOARD.y + BOARD.h + 34);
 }
 
@@ -527,6 +552,7 @@ function drawOverlays() {
 
 function draw() {
   ctx.clearRect(0, 0, cv.width, cv.height);
+  if (BG) { ctx.fillStyle = "rgba(4,8,14,.58)"; ctx.fillRect(0, 0, cv.width, cv.height); }
 
   ctx.save();
   if (game.shake > 0.2) {

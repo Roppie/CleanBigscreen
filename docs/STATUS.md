@@ -1303,9 +1303,9 @@ On the first `install.sh` the original files were preserved once as
 
 | File | What |
 |---|---|
-| `pwa/games/pinball.html` | pinball table with 3 bumpers, 4 targets, 2 slingshots, 2 flippers, 3 balls, multiplier/jackpot/extra ball, best score |
-| `pwa/games/snake.html` | 26x18 grid snake, combo chain, golden apple, top-5 scores |
-| `pwa/games/minigolf.html` | 5 holes (par 2/2/3/3/4) with blocks, click-to-aim (airmouse), streaks, scorecard |
+| `pwa/games/pinball.html` | pinball table with 3 bumpers, 4 targets, 2 slingshots, 2 flippers, 3 balls, plunger, multiplier/jackpot/extra ball, best score |
+| `pwa/games/snake.html` | 26x18 wrapping snake, combo chain, golden apple, top-5 scores |
+| `pwa/games/minigolf.html` | 5 holes (par 2/2/3/3/4) with blocks, 1-4 players in turns, click-to-aim (airmouse), streaks, scorecard |
 | `pwa/bin/game-open` | starts a game in kiosk Chromium in its own profile |
 | `desktop-files/Game-*.desktop.in` | the three tiles (`Exec=@BIN@/game-open <game>`) |
 | `icons/game-{pinball,snake,minigolf}.png` | 512x512 icons, rendered by `install.sh` in 256/128/64 too |
@@ -1459,3 +1459,87 @@ stays silent — no error, no broken game.
   aim, pointerdown → charge, pointerdown → shot with `strokes = 1`).
 * Not yet verified on the TV itself: the plasmoid change needs a plasmashell
   restart, and the airmouse needs a human hand.
+
+## 6 December 2026 (third round) — wrapping snake, plunger, multiplayer mini golf
+
+### 1. Snake wraps around
+
+`tick()` no longer treats the board edges as death: the new head is
+`(x + dx + COLS) % COLS`, same for rows. Only the snake itself kills you now.
+The board edges got four faint ticks and the line under the board reads
+"edges wrap" ("randen lopen door"), otherwise the first wrap looks like a bug.
+
+### 2. Pinball has a plunger (Space Cadet style)
+
+`Enter`/`Space` used to launch with a fixed speed. Now it is held: the spring
+under the ball compresses, the vertical meter on the right sinks from 0 to
+100 %, and releasing fires with that power — `vy = -(1050 + power × 750)`.
+
+A *minimum* of 22 % is enforced. With the old fixed -1250 px/s the ball died
+halfway up the table; with a free plunger a tap would do the same and the ball
+would drop straight into the drain, which is a lost ball for nothing. So even
+the weakest shot reaches the middle of the table and stays playable.
+
+The spring is drawn at x = ball, from y 772 to 826 — below the flipper tips
+(y ≈ 829) and after them in the draw order, so it never covers the flippers.
+The meter sits on the right wall (y 200…420, between the target at 470 and the
+bumper at 300) with its label underneath, outside the playfield decoration.
+
+### 3. Mini golf: 1-4 players, turns, colours, shot effects
+
+Setup screen when the game opens: "How many players?" with four coloured
+buttons (click, or press `1`-`4`; `Enter` = one player). Every player has a
+colour (`#ff6b6b`, `#7dffb3`, `#ffd166`, `#7ec8ff`) and its own ball, aim line,
+trail and strokes.
+
+Flow: players take turns on the *same* hole until everyone has holed out, then
+a results panel shows the strokes per player (winner marked) and the next hole
+starts. Only one ball is ever in play, so nobody's ball gets pushed around. The
+players who already holed out show as small coloured dots next to the cup.
+
+Scoring: per player per hole, and the end table shows every hole next to the
+total with the winner highlighted (a tie is possible). The "best round" record
+(`cbs-minigolf-best`) is only kept for a single player — a multiplayer total is
+not comparable.
+
+Shot effects: an expanding ring, a cone of particles in the shot direction, a
+screen shake proportional to power, and the existing putt/wall/sink sounds.
+
+One real bug found while testing: `p.strokes` was only reset in `startHole()`,
+not in `beginTurn()`, so player 2 started the hole with player 1's stroke count.
+Fixed in `beginTurn()` — and that is exactly what the node harness checks now.
+
+### 4. The Plasma wallpaper behind the games
+
+`game-open` now passes `&bg=file://…` with a small blurred copy of the current
+wallpaper (`cbs_games_background` in `chromium-lib.sh`):
+
+* the image comes from `Image=` in `plasma-org.kde.plasma.desktop-appletsrc`
+  (last occurrence wins, because the file has a block per containments);
+* a wallpaper *package* is a directory, so then the first jpg/png/webp inside it
+  is used;
+* `convert` (ImageMagick) resizes to 640x360, centre-crops and blurs (`-blur 0x7`);
+* the result is cached in `~/.cache/cleanbigscreen/games-background.jpg` and
+  only rebuilt when the source is newer;
+* no config, no file, no ImageMagick → nothing is passed and the game keeps its
+  own dark background. The feature can never break a game.
+
+The games paint that image as the page background and lay a 58 % dark scrim over
+the canvas, so the wallpaper is visible around and faintly through the playfield
+while the HUD stays readable. The mini golf setup screen skips the scrim: it is
+the best-looking proof that the TV background is still there.
+
+### 5. Tested
+
+`node tools/game-selftest.mjs` — 40 checks now:
+* snake: wrap right→left and top→bottom, self-collision still fatal, combo and
+  top-5;
+* pinball: full plunger launch (-1800), ball reaches the bumpers, multiplier,
+  jackpot payout, targets reset;
+* mini golf: charge → shot at exactly `power × 1500`, shot effects present,
+  sinking, hole end after the last player, two players alternating with their
+  own stroke counts, winner of a hole, round end with the right winner, and the
+  single-player record.
+
+Screenshots 11-14 regenerated with headless Chromium including `?bg=`
+(1280x720, the same window size the TV sees).

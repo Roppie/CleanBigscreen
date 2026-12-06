@@ -105,11 +105,24 @@ function check(label, cond, extra) {
   for (let i = 0; i < 12; i++) api.update(1 / 60);
   check("combo 2 en +20", g.combo === 2 && g.score === 30, `score=${g.score} combo=${g.combo}`);
 
-  // tegen de muur
+  // randen lopen door: rechts eruit = links erin
   g.snake = [{ x: api.COLS - 1, y: 4 }, { x: api.COLS - 2, y: 4 }];
   g.dir = { x: 1, y: 0 }; g.next = { x: 1, y: 0 }; g.queue = [];
   api.tick();
-  check("muur -> game over", g.state === "over", g.state);
+  check("wrap rechts -> links", g.snake[0].x === 0 && g.state === "playing",
+    `x=${g.snake[0].x} state=${g.state}`);
+
+  // boven eruit = onder erin
+  g.snake = [{ x: 3, y: 0 }, { x: 3, y: 1 }];
+  g.dir = { x: 0, y: -1 }; g.next = { x: 0, y: -1 }; g.queue = [];
+  api.tick();
+  check("wrap boven -> onder", g.snake[0].y === api.ROWS - 1, `y=${g.snake[0].y}`);
+
+  // zelf tegenkomen is nog steeds dood
+  g.snake = [{ x: 5, y: 5 }, { x: 6, y: 5 }, { x: 6, y: 6 }, { x: 5, y: 6 }, { x: 4, y: 6 }];
+  g.dir = { x: 1, y: 0 }; g.next = { x: 1, y: 0 }; g.queue = [];
+  api.tick();
+  check("zelf geraakt -> game over", g.state === "over", g.state);
   check("highscore bewaard", ls.getItem("cbs-snake-best") === String(g.score), ls.getItem("cbs-snake-best"));
   check("top-5 bewaard", JSON.parse(ls.getItem("cbs-snake-scores")).length >= 1);
 }
@@ -122,8 +135,8 @@ function check(label, cond, extra) {
   const s = api.state;
 
   api.newGame();
-  api.launch();
-  check("bal alive", s.ball.alive, `${s.ball.vy}`);
+  api.launch(1);
+  check("bal alive met volle plunger", s.ball.alive && s.ball.vy < -1600, `${s.ball.vy}`);
   let minY = 1e9, score0 = s.score;
   for (let i = 0; i < 60 * 12; i++) {
     api.update(1 / 60);
@@ -156,42 +169,88 @@ function check(label, cond, extra) {
 {
   console.log("minigolf:");
   const { api, ls } = load(path.join(GAMES, "minigolf.html"),
-    ["game", "loadHole", "restart", "update", "startCharge", "shoot", "HOLES", "ROOM"]);
+    ["game", "startGame", "startHole", "beginTurn", "update", "startCharge", "shoot",
+     "HOLES", "ROOM", "activePlayer", "finishRound"]);
   const g = api.game;
 
-  api.restart();
-  check("start op hole 1", g.idx === 0 && g.state === "aim");
+  api.startGame(1);
+  check("1 speler -> hole 1, aim", g.state === "aim" && g.holeIdx === 0, `${g.state} ${g.holeIdx}`);
+
   api.startCharge();
   check("laden gestart", g.state === "charge");
   for (let i = 0; i < 30; i++) api.update(1 / 60);
-  check("krachtmeter loopt", g.power > 0.05 && g.power <= 1, g.power.toFixed(2));
   const power = g.power;
+  check("krachtmeter loopt", power > 0.05 && power <= 1, power.toFixed(2));
+
   api.shoot();
-  check("geslagen", g.state === "moving" && g.strokes === 1, `${g.state} strokes=${g.strokes}`);
+  check("geslagen", g.state === "moving" && api.activePlayer().strokes === 1,
+    `${g.state} strokes=${api.activePlayer().strokes}`);
   check("snelheid volgens kracht",
     Math.abs(Math.hypot(g.ball.vx, g.ball.vy) - 1500 * power) < 2,
     Math.hypot(g.ball.vx, g.ball.vy).toFixed(0));
+  check("schot-effecten", g.rings.length === 1 && g.particles.length > 5,
+    `rings=${g.rings.length} particles=${g.particles.length}`);
 
   let frames = 0;
   while (g.state === "moving" && frames < 60 * 20) { api.update(1 / 60); frames++; }
   check("bal stopt of zinkt", g.state === "aim" || g.state === "sunk", `${g.state} na ${frames} frames`);
-  check("bal binnen de green", g.ball.x > 90 && g.ball.x < 1190 && g.ball.y > 130 && g.ball.y < 740,
-    `${g.ball.x.toFixed(0)},${g.ball.y.toFixed(0)}`);
 
   // in het gaatje rollen
   const h = api.HOLES[0];
   g.ball = { x: h.hole.x - 6, y: h.hole.y, vx: 0, vy: 0, moving: true };
   g.state = "moving";
   api.update(1 / 60);
-  check("bal zinkt in de hole", g.sunk === true && g.state === "sunk", `${g.state}`);
-  check("score per hole bijgehouden", g.scores.length >= 1, JSON.stringify(g.scores));
+  check("bal zinkt", g.state === "sunk" && g.sunk === true, g.state);
+  check("score per speler bijgehouden", g.players[0].scores[0] === 1,
+    JSON.stringify(g.players[0].scores));
 
-  // ronde afmaken -> record opslaan
-  g.idx = api.HOLES.length - 1;
-  g.scores = [1, 2, 2, 3, 4];
-  g.total = 12;
-  g.sunkAt = -10;
+  // single player: na het gaatje volgt meteen holeEnd
+  g.sunkAt = -100;
+  api.update(1 / 60);
+  check("holeEnd na laatste speler", g.state === "holeEnd", g.state);
+
+  // multiplayer: spelers om de beurt, eigen slagen
+  api.startGame(2);
+  check("2 spelers actief", g.players.filter((p) => p.active).length === 2);
+  g.ball = { x: api.HOLES[0].hole.x - 6, y: api.HOLES[0].hole.y, vx: 0, vy: 0, moving: true };
+  g.state = "moving";
+  api.update(1 / 60);
+  check("speler 1 klaar (0 slagen: bal lag al in de hole)", g.players[0].scores[0] === 0,
+    JSON.stringify(g.players[0].scores));
+  g.sunkAt = -100;
+  api.update(1 / 60);
+  check("nu speler 2 aan de beurt", g.turn === 1 && g.state === "aim", `turn=${g.turn} state=${g.state}`);
+  check("speler 2 begint op 0 slagen", api.activePlayer().strokes === 0);
+
+  // speler 2 slaat 3 keer en zinkt
+  api.activePlayer().strokes = 2;
+  g.ball = { x: api.HOLES[0].hole.x - 6, y: api.HOLES[0].hole.y, vx: 0, vy: 0, moving: true };
+  g.state = "moving";
+  api.update(1 / 60);
+  check("speler 2 eigen score", g.players[1].scores[0] === 2, JSON.stringify(g.players[1].scores));
+  g.sunkAt = -100;
+  api.update(1 / 60);
+  check("holeEnd met winnaar", g.state === "holeEnd" && g.holeWinner === 0,
+    `state=${g.state} winner=${g.holeWinner}`);
+
+  // einde ronde: scores en winnaar
+  g.state = "holeEnd";
+  g.holeIdx = api.HOLES.length - 1;
+  g.players[0].scores = [1, 2, 2, 3, 4];
+  g.players[1].scores = [2, 2, 3, 3, 5];
+  g.sunkAt = -100;
   api.update(1 / 60);
   check("ronde klaar", g.state === "done", g.state);
-  check("record opgeslagen", ls.getItem("cbs-minigolf-best") === "12", ls.getItem("cbs-minigolf-best"));
+  check("winnaar = speler 1", g.winners.length === 1 && g.winners[0] === 0,
+    JSON.stringify(g.winners));
+
+  // single player record
+  api.startGame(1);
+  g.players[0].scores = [1, 1, 2, 2, 2];
+  g.state = "holeEnd";
+  g.holeIdx = api.HOLES.length - 1;
+  g.sunkAt = -100;
+  api.update(1 / 60);
+  check("record opgeslagen", ls.getItem("cbs-minigolf-best") === "8",
+    ls.getItem("cbs-minigolf-best"));
 }

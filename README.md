@@ -83,14 +83,19 @@ are plain HTML5 canvas games: one file each, no network, no ads, no tracking.
 
 | Game | Controls |
 |---|---|
-| **Pinball** | `←` `→` flippers, `Enter`/`Space` launches the ball, `N` new game. Bumpers and targets build a multiplier (×1 … ×5) as long as you keep hitting; all four targets is a jackpot, and 5 000 points is an extra ball |
-| **Snake** | arrows (or WASD) to steer, `Enter` start/restart, `Space` pause. Eat within 2,2 s to chain a combo (×2 … ×5), and catch the golden apple before it disappears |
-| **Mini golf** | airmouse: move to aim, click to lock the aim and start the power meter, click again to shoot. `←` `→` turn, `Enter`/`Space` the same, `R` replays the hole. Streaks (par or better in a row), holes in one and the best round are kept |
+| **Pinball** | `←` `→` flippers, hold `Enter`/`Space` to pull the plunger (the meter on the right sinks) and let go to launch, `N` new game. Bumpers and targets build a multiplier (×1 … ×5) as long as you keep hitting; all four targets is a jackpot, and 5 000 points is an extra ball |
+| **Snake** | arrows (or WASD) to steer, `Enter` start/restart, `Space` pause. The edges wrap: leave on the right and you come back on the left. Eat within 2,2 s to chain a combo (×2 … ×5), and catch the golden apple before it disappears |
+| **Mini golf** | 1 to 4 players, each with their own colour, taking turns on the same hole. Airmouse: move to aim, click to lock the aim and start the power meter, click again to shoot (there is nothing to drag). `←` `→` turn, `Enter`/`Space` the same, `R` replays the hole. Streaks, holes in one and the best round are kept; the scorecard at the end shows per hole per player |
 
-All three have synthesised sound (Web Audio, no files), score popups, a screen
-shake on a big hit, and the best score in `localStorage`.
+All three have synthesised sound (Web Audio, no files), score popups, shot
+effects, a screen shake on a big hit, and their scores in `localStorage`.
+`game-open` also passes the current Plasma wallpaper (blurred, cached in
+`~/.cache/cleanbigscreen`) as `?bg=`, so the playfield floats over the TV's own
+background instead of sitting in a black rectangle.
 
-![Mini golf](docs/screenshots/13-minigolf-en.jpg)
+| | |
+|---|---|
+| ![Mini golf with two players](docs/screenshots/13-minigolf-en.jpg) | ![Mini golf, player select](docs/screenshots/14-minigolf-setup-en.jpg) |
 
 * **Offline and identical everywhere.** `pwa/games/*.html` is one self-contained
   file per game (`requestAnimationFrame`, canvas 2D, `localStorage` for the best

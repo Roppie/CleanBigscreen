@@ -41,6 +41,17 @@ const LANG = ((new URLSearchParams(location.search).get("lang") || navigator.lan
 const T = (en, nl) => (LANG === "nl" ? nl : en);
 document.documentElement.lang = LANG;
 
+// ?bg=file:///…jpg — de wazige Plasma-achtergrond die game-open meegeeft, zodat
+// het spel op de echte achtergrond van de TV lijkt te zweven.
+const BG = new URLSearchParams(location.search).get("bg");
+if (BG) {
+  document.documentElement.style.background = "#05070c";
+  document.body.style.backgroundImage =
+    `radial-gradient(ellipse at 50% 45%, rgba(5,7,12,.42), rgba(5,7,12,.86)), url("${BG}")`;
+  document.body.style.backgroundSize = "cover";
+  document.body.style.backgroundPosition = "center";
+}
+
 document.getElementById("hint").innerHTML =
   `<kbd>←</kbd> <kbd>→</kbd> ` + T("flippers", "flippers") +
   ` · <kbd>Enter</kbd> ` + T("launch", "lanceren") +
@@ -136,7 +147,10 @@ const SFX = (() => {
     target(mult) { tone(880 + mult * 60, 1320 + mult * 60, 0.1, "triangle", 0.05); },
     flipper() { noise(0.035, 0.06, 400); tone(140, 90, 0.05, "square", 0.03); },
     sling() { tone(300, 700, 0.07, "sawtooth", 0.04); noise(0.03, 0.03, 900); },
-    launch() { noise(0.18, 0.05, 1400); tone(180, 520, 0.18, "sine", 0.05); },
+    launch(power) {
+      noise(0.16 + power * 0.1, 0.04 + power * 0.04, 900 + power * 1200);
+      tone(140 + power * 80, 420 + power * 320, 0.2, "sine", 0.04 + power * 0.03);
+    },
     drain() { tone(220, 60, 0.35, "sawtooth", 0.07); },
     jackpot() { [523, 659, 784, 1046, 1318].forEach((f, i) => tone(f, f, 0.16, "triangle", 0.09, i * 0.08)); },
     extra() { [659, 784, 1046].forEach((f, i) => tone(f, f, 0.2, "triangle", 0.08, i * 0.11)); },
@@ -151,13 +165,14 @@ const state = {
   mult: 1, hits: 0, comboLeft: 0,
   extraGiven: false, flash: 0, shake: 0, t: 0,
   trail: [], pops: [], still: 0, bump: 0,
+  charge: 0, charging: false,
 };
 
 function resetBall() {
   state.ball = { x: 305, y: 760, vx: 0, vy: 0, alive: false };
   state.trail = [];
   state.still = 0;
-  say(T("Press Enter", "Druk op Enter"));
+  say(T("Hold Enter to charge", "Houd Enter vast om te laden"));
 }
 
 function say(text) {
@@ -165,12 +180,19 @@ function say(text) {
   state.messageT = 2.2;
 }
 
-function launch() {
+// power 0 = zacht duwtje, 1 = volle plunger. Zelfs de zachtste schoot komt
+// tot halverwege de tafel: anders verlies je meteen een bal aan de drain.
+function launch(power) {
   if (state.ball.alive) return;
+  const p = Math.max(0.22, Math.min(1, power || 0));
   state.ball.alive = true;
-  state.ball.vx = (Math.random() - 0.5) * 220;
-  state.ball.vy = -1720;
-  SFX.launch();
+  state.ball.vx = (Math.random() - 0.5) * (110 + p * 180);
+  state.ball.vy = -(1050 + p * 750);
+  state.charge = 0;
+  state.charging = false;
+  state.message = "";
+  state.messageT = 0;
+  SFX.launch(p);
 }
 
 function newGame() {
@@ -370,6 +392,10 @@ function update(dt) {
     f.omega = (f.cur - before) / Math.max(dt, 1e-4);
   }
 
+  if (state.charging && !state.ball.alive) {
+    state.charge = Math.min(1, state.charge + dt / 1.1);
+  }
+
   if (state.comboLeft > 0) {
     state.comboLeft -= dt;
     if (state.comboLeft <= 0) { state.mult = 1; state.hits = 0; }
@@ -559,6 +585,78 @@ function drawPops() {
   }
 }
 
+
+// --------------------------------------------------------- plunger -----
+// Zoals in Space Cadet: de veer onder de bal comprimeert terwijl je Enter
+// vasthoudt en het balkje rechts zakt mee; loslaten schiet de bal weg.
+function drawPlunger() {
+  if (state.ball.alive && state.charge <= 0) return;
+  const b = state.ball;
+  const base = 826;                    // onder de flipperpunten (y≈829)
+  const top = 772;
+  const room = base - top;
+  const comp = state.charge * 20;
+  const coils = 5;
+  const gap = (room - comp) / coils;
+
+  // grondplaat
+  ctx.fillStyle = "#22344a";
+  roundRect(b.x - 26, base, 52, 10, 5); ctx.fill();
+  ctx.strokeStyle = "#4a7ba8"; ctx.lineWidth = 2;
+  roundRect(b.x - 26, base, 52, 10, 5); ctx.stroke();
+
+  // veer
+  ctx.strokeStyle = state.charge > 0.02 ? "#ffd166" : "#6c8bab";
+  ctx.lineWidth = 4; ctx.lineCap = "round";
+  ctx.beginPath();
+  for (let i = 0; i <= coils; i++) {
+    const y = base - 12 - i * gap;
+    const dir = i % 2 ? 1 : -1;
+    ctx.lineTo(b.x + dir * 13, y);
+  }
+  ctx.stroke();
+
+  // stang
+  ctx.strokeStyle = "#9fb3cc"; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(b.x, base - 12); ctx.lineTo(b.x, top + comp); ctx.stroke();
+}
+
+function drawPlungerGauge() {
+  const x = FIELD.x + FIELD.w - 36;
+  const y0 = 200, h = 220;
+  const active = !state.ball.alive || state.charge > 0;
+
+  ctx.save();
+  ctx.globalAlpha = active ? 1 : 0.35;
+  ctx.fillStyle = "rgba(6,12,20,.72)";
+  roundRect(x - 14, y0 - 14, 30, h + 28, 12); ctx.fill();
+
+  ctx.fillStyle = "rgba(255,255,255,.09)";
+  roundRect(x - 4, y0, 10, h, 5); ctx.fill();
+
+  const fill = state.charge;
+  if (fill > 0.002) {
+    const g = ctx.createLinearGradient(0, y0, 0, y0 + h);
+    g.addColorStop(0, "#7dffb3");
+    g.addColorStop(0.6, "#ffd166");
+    g.addColorStop(1, "#ff5f6d");
+    ctx.fillStyle = g;
+    roundRect(x - 4, y0, 10, h * fill, 5); ctx.fill();
+  }
+
+  // streepje op de grens
+  const y = y0 + h * fill;
+  ctx.strokeStyle = "rgba(255,255,255,.75)"; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(x - 12, y); ctx.lineTo(x + 14, y); ctx.stroke();
+
+  // label onder de meter
+  ctx.fillStyle = active ? "#8fb0d4" : "#4a5f78";
+  ctx.font = "700 12px system-ui";
+  ctx.textAlign = "center";
+  ctx.fillText(T("PLUNGER", "PLUNGER"), x, y0 + h + 24);
+  ctx.restore();
+}
+
 function drawPanel() {
   ctx.fillStyle = "#0a111c";
   roundRect(PANEL.x, PANEL.y, PANEL.w, PANEL.h, 26); ctx.fill();
@@ -616,6 +714,14 @@ function drawPanel() {
     ctx.fillText(T("GAME OVER", "AFGELOPEN"), PANEL.x + PANEL.w / 2, PANEL.y + 520);
     ctx.fillStyle = "#9fd8ff"; ctx.font = "600 17px system-ui";
     ctx.fillText(T("Enter = new game", "Enter = nieuw spel"), PANEL.x + PANEL.w / 2, PANEL.y + 546);
+  } else if (state.charging) {
+    ctx.textAlign = "center";
+    ctx.fillStyle = "rgba(255,209,102,.12)";
+    roundRect(PANEL.x + 14, PANEL.y + 484, PANEL.w - 28, 88, 14); ctx.fill();
+    ctx.fillStyle = "#ffd166"; ctx.font = "700 19px system-ui";
+    ctx.fillText(T("POWER", "KRACHT"), PANEL.x + PANEL.w / 2, PANEL.y + 512);
+    ctx.fillStyle = "#eaf3ff"; ctx.font = "800 34px system-ui";
+    ctx.fillText(`${Math.round(state.charge * 100)}%`, PANEL.x + PANEL.w / 2, PANEL.y + 554);
   } else if (state.message) {
     ctx.textAlign = "center";
     ctx.fillStyle = "rgba(255,209,102,.10)";
@@ -633,6 +739,7 @@ function drawPanel() {
 
 function draw() {
   ctx.clearRect(0, 0, cv.width, cv.height);
+  if (BG) { ctx.fillStyle = "rgba(4,8,14,.58)"; ctx.fillRect(0, 0, cv.width, cv.height); }
 
   ctx.save();
   if (state.shake > 0.2) {
@@ -658,8 +765,10 @@ function draw() {
   drawFieldArt();
   drawTargets();
   drawBumpers();
+  drawPlunger();
   drawFlippersAndLanes();
   drawBall();
+  drawPlungerGauge();
   drawPops();
 
   if (state.ball.alive || state.balls > 0) {
@@ -691,11 +800,17 @@ addEventListener("keydown", (e) => {
 
   if (e.key === "Enter" || e.key === " ") {
     if (state.balls <= 0) newGame();
-    else launch();
+    else if (!state.ball.alive) { state.charging = true; state.charge = 0; }
   }
   if (e.key === "n" || e.key === "N") newGame();
 });
-addEventListener("keyup", (e) => keys.delete(e.key));
+addEventListener("keyup", (e) => {
+  keys.delete(e.key);
+  if ((e.key === "Enter" || e.key === " ") && state.charging) {
+    state.charging = false;
+    launch(state.charge);
+  }
+});
 addEventListener("blur", () => keys.clear());
 
 newGame();

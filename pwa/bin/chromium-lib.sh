@@ -130,3 +130,37 @@ with open(path, "w", encoding="utf-8") as fh:
     json.dump(data, fh)
 PY
 }
+
+# De huidige Plasma-achtergrond als kleine, wazige JPEG — de spellen gebruiken
+# hem als achtergrond (?bg=), zodat het speelveld op de echte TV-achtergrond
+# lijkt te zweven in plaats van in een zwart vlak te staan.
+#
+# Geeft niets terug (exit 1) als er geen wallpaper in de config staat of als
+# ImageMagick ontbreekt; de spellen hebben altijd hun eigen donkere achtergrond
+# als fallback. Het resultaat wordt gecachet in ~/.cache/cleanbigscreen en pas
+# opnieuw gemaakt als het origineel nieuwer is.
+cbs_games_background() {
+    local cfg img out cache
+    cfg="${XDG_CONFIG_HOME:-$HOME/.config}/plasma-org.kde.plasma.desktop-appletsrc"
+    [ -r "$cfg" ] || return 1
+    img="$(sed -n 's/^Image=//p' "$cfg" | tail -n 1)"
+    [ -n "$img" ] || return 1
+    img="${img#file://}"
+    # een wallpaper-pakket is een map; neem daar de eerste afbeelding uit
+    if [ -d "$img" ]; then
+        img="$(find "$img" -maxdepth 2 -type f \
+               \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' \) \
+               2>/dev/null | head -n 1)"
+    fi
+    [ -n "$img" ] && [ -f "$img" ] || return 1
+    command -v convert >/dev/null 2>&1 || return 1
+
+    cache="${XDG_CACHE_HOME:-$HOME/.cache}/cleanbigscreen"
+    out="$cache/games-background.jpg"
+    mkdir -p "$cache" 2>/dev/null || return 1
+    if [ ! -f "$out" ] || [ "$img" -nt "$out" ]; then
+        convert "$img" -resize 640x360^ -gravity center -extent 640x360 \
+                -blur 0x7 -quality 82 "$out" 2>/dev/null || return 1
+    fi
+    [ -f "$out" ] && printf '%s\n' "$out"
+}

@@ -32,6 +32,13 @@ if [ -z "${WAYLAND_DISPLAY:-}" ] && [ -S "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
 fi
 
 PROFILE="$HOME/.local/share/webapps/games"
+
+# Zachte Plasma-achtergrond meegeven (?bg=), als hij te vinden is: het spel
+# staat dan op de wallpaper van de TV i.p.v. in een zwart vlak.
+BG=""
+if BG_FILE="$(cbs_games_background 2>/dev/null)" && [ -n "$BG_FILE" ]; then
+    BG="&bg=file://$(printf '%s' "$BG_FILE" | sed 's/ /%20/g')"
+fi
 ARCH_FLAGS="$(cbs_chromium_arch_flags) $(cbs_chromium_extra_flags)"
 LANG_FLAG="$(cbs_chromium_lang_flag)"
 UI_FLAGS="$(cbs_chromium_ui_flags)"
@@ -55,4 +62,4 @@ exec "$CHROME" \
     $LANG_FLAG \
     $UI_FLAGS \
     --class=webapp-game --name=webapp-game \
-    --app="file://$PAGE?lang=$(cbs_lang_tag)"
+    --app="file://$PAGE?lang=$(cbs_lang_tag)$BG"

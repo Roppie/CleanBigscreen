@@ -5,15 +5,17 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Mini golf</title>
 <!--
-  CleanBigscreen minigolf — één bestand, werkt met een airmouse of touch.
+  CleanBigscreen minigolf — één bestand, 1 tot 4 spelers, airmouse of touch.
 
   Besturing (airmouse): de richtlijn volgt de pointer. Klik = richting
   vastzetten en de krachtmeter gaat lopen; nog eens klikken = slaan met de
   kracht van dat moment. Zo hoef je nooit te slepen: bij een airmouse beweegt
   de cursor immers mee terwijl je de knop vasthoudt.
-  Toetsenbord: ← → draaien, Enter/spatie = laden en slaan, R = gaatje opnieuw.
+  Toetsenbord: ← → draaien, Enter/spatie = laden en slaan, 1-4 = aantal
+  spelers, R = gaatje opnieuw.
 
-  Geluid wordt met de Web Audio API gemaakt (geen bestanden, geen internet).
+  Spelers spelen om de beurt hetzelfde gaatje; wie het minst slagen nodig heeft
+  wint. Geluid wordt met de Web Audio API gemaakt (geen bestanden, geen internet).
   SPDX-License-Identifier: MIT
 -->
 <style>
@@ -45,11 +47,27 @@ const LANG = ((new URLSearchParams(location.search).get("lang") || navigator.lan
 const T = (en, nl) => (LANG === "nl" ? nl : en);
 document.documentElement.lang = LANG;
 
-document.getElementById("hint").innerHTML =
+// ?bg=file:///…jpg — de wazige Plasma-achtergrond die game-open meegeeft, zodat
+// het spel op de echte achtergrond van de TV lijkt te zweven.
+const BG = new URLSearchParams(location.search).get("bg");
+if (BG) {
+  document.documentElement.style.background = "#05070c";
+  document.body.style.backgroundImage =
+    `radial-gradient(ellipse at 50% 45%, rgba(5,7,12,.42), rgba(5,7,12,.86)), url("${BG}")`;
+  document.body.style.backgroundSize = "cover";
+  document.body.style.backgroundPosition = "center";
+}
+
+const hintEl = document.getElementById("hint");
+const HINT_PLAY =
   T("move to aim", "bewegen = richten") +
   ` · ` + T("click to lock &amp; charge", "klik = vastzetten &amp; laden") +
   ` · ` + T("click again to shoot", "nog eens klikken = slaan") +
   ` · <kbd>R</kbd> ` + T("replay hole", "gaatje opnieuw");
+const HINT_SETUP =
+  T("click a number of players, or press 1-4", "klik een aantal spelers, of druk 1-4");
+function setHint(mode) { hintEl.innerHTML = mode === "setup" ? HINT_SETUP : HINT_PLAY; }
+setHint("setup");
 
 const cv = document.getElementById("c");
 const ctx = cv.getContext("2d");
@@ -60,6 +78,14 @@ const BR = 11;                       // balstraal
 const FRICTION = 1.9;                // exponent per seconde
 const MAXPOWER = 1500;
 const SWEEP = 0.62;                  // seconde per fase van de krachtmeter
+const MAX_PLAYERS = 4;
+
+const COLORS = [
+  { main: "#ff6b6b", rgb: "255,107,107" },
+  { main: "#7dffb3", rgb: "125,255,179" },
+  { main: "#ffd166", rgb: "255,209,102" },
+  { main: "#7ec8ff", rgb: "126,200,255" },
+];
 
 // ------------------------------------------------------------- geluid -----
 const SFX = (() => {
@@ -100,27 +126,23 @@ const SFX = (() => {
   }
   return {
     putt(power) {
-      noise(0.08, 0.04 + power * 0.06, 800 + power * 1500);
+      noise(0.08 + power * 0.05, 0.04 + power * 0.06, 800 + power * 1500);
       tone(170 + power * 90, 95, 0.1, "sine", 0.05 + power * 0.05);
     },
     wall() { noise(0.035, 0.05, 650); tone(220, 160, 0.05, "square", 0.018); },
-    roll() { noise(0.05, 0.012, 400); },
     sink() { [523, 659, 784].forEach((f, i) => tone(f, f, 0.17, "triangle", 0.09, i * 0.085)); },
     one() { [523, 659, 784, 1046, 1318, 1568].forEach((f, i) => tone(f, f, 0.14, "triangle", 0.1, i * 0.07)); },
     streak(n) { tone(440 + n * 70, 700 + n * 90, 0.22, "sawtooth", 0.06, 0.25); },
     finish() { [392, 523, 659, 784].forEach((f, i) => tone(f, f, 0.55, "triangle", 0.075, i * 0.14)); },
     tick() { tone(880, 880, 0.03, "square", 0.02); },
+    turn() { tone(520, 660, 0.1, "triangle", 0.04); },
+    pick() { tone(700, 980, 0.08, "square", 0.045); },
   };
 })();
 
 // ------------------------------------------------------------ parcours ----
 const HOLES = [
-  {
-    par: 2,
-    tee: { x: 220, y: 600 },
-    hole: { x: 1030, y: 230 },
-    blocks: [],
-  },
+  { par: 2, tee: { x: 220, y: 600 }, hole: { x: 1030, y: 230 }, blocks: [] },
   {
     par: 2,
     tee: { x: 200, y: 430 },
@@ -160,41 +182,71 @@ const HOLES = [
 ];
 
 const game = {
-  idx: 0, strokes: 0, total: 0, scores: [],
-  holeInOnes: 0, streak: 0, bestStreak: 0, result: null,
-  best: +(localStorage.getItem("cbs-minigolf-best") || 0),
+  state: "setup",                     // setup | aim | charge | moving | sunk | holeEnd | done
+  players: [],                        // { color, scores: [], strokes, streak }
+  turn: 0,
+  holeIdx: 0,
   ball: { x: 0, y: 0, vx: 0, vy: 0, moving: false },
+  strokes: 0,
   trail: [], aim: -Math.PI / 4, power: 0, chargeT: 0,
   mouse: { x: W / 2, y: H / 2 },
-  particles: [], shake: 0,
-  sunk: false, sunkAt: 0, t: 0,
-  state: "aim",                        // aim | charge | moving | sunk | done
+  particles: [], rings: [], shake: 0,
+  sunk: false, sunkAt: 0, result: null, holeResults: [],
+  best: +(localStorage.getItem("cbs-minigolf-best") || 0),
+  t: 0,
 };
 
-function loadHole(i) {
-  game.idx = i;
-  const h = HOLES[i];
+game.players = Array.from({ length: MAX_PLAYERS }, (_, i) => ({
+  color: COLORS[i].main, rgb: COLORS[i].rgb, scores: [], strokes: 0, streak: 0,
+}));
+
+function activeColor() { return COLORS[game.turn % COLORS.length]; }
+function playerCount() { return game.players.filter((p) => p.active).length; }
+
+function startGame(n) {
+  setHint("play");
+  game.players.forEach((p, i) => {
+    p.active = i < n;
+    p.scores = [];
+    p.strokes = 0;
+    p.streak = 0;
+  });
+  game.turn = 0;
+  game.holeIdx = 0;
+  game.t = 0;
+  startHole(0);
+  SFX.pick();
+}
+
+function startHole(i) {
+  game.holeIdx = i;
+  game.turn = 0;
+  game.holeResults = [];
+  game.players.forEach((p) => { p.strokes = 0; });
+  beginTurn();
+}
+
+function beginTurn() {
+  const h = HOLES[game.holeIdx];
   game.ball = { x: h.tee.x, y: h.tee.y, vx: 0, vy: 0, moving: false };
+  activePlayer().strokes = 0;
   game.strokes = 0;
   game.sunk = false;
   game.result = null;
-  game.state = "aim";
-  game.power = 0;
-  game.chargeT = 0;
   game.trail = [];
   game.particles = [];
+  game.rings = [];
+  game.power = 0;
+  game.chargeT = 0;
+  game.state = "aim";
   game.aim = Math.atan2(h.hole.y - h.tee.y, h.hole.x - h.tee.x);
-  game.mouse = { x: h.tee.x + Math.cos(game.aim) * 160, y: h.tee.y + Math.sin(game.aim) * 160 };
+  game.mouse = {
+    x: h.tee.x + Math.cos(game.aim) * 160,
+    y: h.tee.y + Math.sin(game.aim) * 160,
+  };
 }
 
-function restart() {
-  game.scores = [];
-  game.total = 0;
-  game.holeInOnes = 0;
-  game.streak = 0;
-  game.bestStreak = 0;
-  loadHole(0);
-}
+function activePlayer() { return game.players[game.turn]; }
 
 // ------------------------------------------------------------- physics -----
 function closest(px, py, r) {
@@ -232,50 +284,56 @@ function integrate(b, h, dt) {
   if (tap && Math.hypot(b.vx, b.vy) > 140) SFX.wall();
 }
 
-function spawnBurst(x, y, hue, n) {
+function spawnBurst(x, y, rgb, n, dirx, diry) {
   for (let i = 0; i < n; i++) {
-    const a = Math.random() * Math.PI * 2;
-    const s = 60 + Math.random() * 260;
+    const a = dirx !== undefined
+      ? Math.atan2(diry, dirx) + (Math.random() - 0.5) * 1.1
+      : Math.random() * Math.PI * 2;
+    const s = 60 + Math.random() * 320;
     game.particles.push({
-      x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 60,
-      life: 0.5 + Math.random() * 0.6, max: 1.1,
-      size: 2 + Math.random() * 4, hue: hue + Math.random() * 30,
+      x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s,
+      life: 0.4 + Math.random() * 0.5, max: 0.9,
+      size: 1.6 + Math.random() * 3.2, rgb,
     });
   }
 }
 
+function spawnRing(x, y, rgb, r1) {
+  game.rings.push({ x, y, r1, life: 0.35, max: 0.35, rgb });
+}
+
 function sinkBall() {
-  const h = HOLES[game.idx];
+  const h = HOLES[game.holeIdx];
   const b = game.ball;
+  const p = activePlayer();
+  const col = activeColor();
+
   b.moving = false; b.vx = 0; b.vy = 0;
   game.sunk = true;
   game.state = "sunk";
   game.sunkAt = game.t;
-  game.scores.push(game.strokes);
-  game.total += game.strokes;
+  game.strokes = p.strokes;
+  p.scores[game.holeIdx] = game.strokes;
+  game.holeResults[game.turn] = game.strokes;
 
   const diff = game.strokes - h.par;
-  if (diff <= 0) { game.streak += 1; } else { game.streak = 0; }
-  game.bestStreak = Math.max(game.bestStreak, game.streak);
-  if (game.strokes === 1) game.holeInOnes += 1;
+  if (diff <= 0) p.streak += 1; else p.streak = 0;
 
-  game.result = {
-    label: game.strokes === 1 ? T("HOLE IN ONE!", "HOLE IN ONE!")
-         : diff <= -2 ? "EAGLE" : diff === -1 ? "BIRDIE" : diff === 0 ? "PAR"
-         : diff === 1 ? "BOGEY" : `+${diff}`,
-    streak: game.streak,
-  };
+  const label = game.strokes === 1 ? T("HOLE IN ONE!", "HOLE IN ONE!")
+    : diff <= -2 ? "EAGLE" : diff === -1 ? "BIRDIE" : diff === 0 ? "PAR"
+    : diff === 1 ? "BOGEY" : `+${diff}`;
+  game.result = { label, strokes: game.strokes, streak: p.streak, player: game.turn };
 
-  spawnBurst(h.hole.x, h.hole.y, 150, game.strokes === 1 ? 46 : 22);
+  spawnBurst(h.hole.x, h.hole.y, col.rgb, game.strokes === 1 ? 46 : 24);
+  spawnRing(h.hole.x, h.hole.y, col.rgb, 90);
   game.shake = game.strokes === 1 ? 9 : 4;
-  if (game.strokes === 1) SFX.one();
-  else SFX.sink();
-  if (game.streak >= 2) SFX.streak(game.streak);
+  if (game.strokes === 1) SFX.one(); else SFX.sink();
+  if (p.streak >= 2) SFX.streak(p.streak);
 }
 
 function stepBall(dt) {
   const b = game.ball;
-  const h = HOLES[game.idx];
+  const h = HOLES[game.holeIdx];
   const speed = Math.hypot(b.vx, b.vy);
   const steps = Math.max(1, Math.ceil((speed * dt) / 6));
   for (let i = 0; i < steps && b.moving; i++) integrate(b, h, dt / steps);
@@ -290,29 +348,66 @@ function stepBall(dt) {
   if (dist < 19 && v < 620) sinkBall();
 }
 
+function nextTurnOrHole() {
+  const remaining = game.players.some((p, i) => p.active && p.scores[game.holeIdx] === undefined);
+  if (remaining) {
+    do { game.turn = (game.turn + 1) % MAX_PLAYERS; } while (!game.players[game.turn].active);
+    beginTurn();
+    SFX.turn();
+    return;
+  }
+
+  // gaatje klaar: alle spelers hebben geslagen
+  game.state = "holeEnd";
+  game.sunkAt = game.t;
+  const best = Math.min(...game.holeResults.filter((x) => x !== undefined));
+  game.holeWinner = game.holeResults.findIndex((x) => x === best);
+}
+
+function finishRound() {
+  game.state = "done";
+  const totals = game.players.filter((p) => p.active)
+    .map((p) => p.scores.reduce((a, x) => a + (x || 0), 0));
+  game.totals = totals;
+  const low = Math.min(...totals);
+  game.winners = totals.reduce((acc, x, i) => (x === low ? acc.concat(i) : acc), []);
+  if (playerCount() === 1 && (game.best === 0 || low < game.best)) {
+    game.best = low;
+    localStorage.setItem("cbs-minigolf-best", String(game.best));
+    game.newRecord = true;
+  } else {
+    game.newRecord = false;
+  }
+  SFX.finish();
+}
+
 function update(dt) {
   game.t += dt;
   game.shake = Math.max(0, game.shake - dt * 26);
 
   for (const p of game.particles) {
     p.life -= dt;
-    p.vy += 420 * dt;
+    p.vy += 380 * dt;
     p.x += p.vx * dt;
     p.y += p.vy * dt;
   }
   game.particles = game.particles.filter((p) => p.life > 0);
 
+  for (const r of game.rings) {
+    r.life -= dt;
+    r.r = r.r1 * (1 - r.life / r.max);
+  }
+  game.rings = game.rings.filter((r) => r.life > 0);
+
   if (game.state === "sunk") {
-    if (game.t - game.sunkAt > 1.35) {
-      if (game.idx + 1 < HOLES.length) loadHole(game.idx + 1);
-      else {
-        game.state = "done";
-        if (game.best === 0 || game.total < game.best) {
-          game.best = game.total;
-          localStorage.setItem("cbs-minigolf-best", String(game.best));
-        }
-        SFX.finish();
-      }
+    if (game.t - game.sunkAt > 1.5) nextTurnOrHole();
+    return;
+  }
+
+  if (game.state === "holeEnd") {
+    if (game.t - game.sunkAt > 2.4) {
+      if (game.holeIdx + 1 < HOLES.length) startHole(game.holeIdx + 1);
+      else finishRound();
     }
     return;
   }
@@ -346,15 +441,36 @@ function startCharge() {
 
 function shoot() {
   const b = game.ball;
+  const p = activePlayer();
+  const col = activeColor();
   const power = game.power;
   if (power < 0.06) { game.state = "aim"; return; }
+
   b.vx = Math.cos(game.aim) * MAXPOWER * power;
   b.vy = Math.sin(game.aim) * MAXPOWER * power;
   b.moving = true;
   game.state = "moving";
-  game.strokes += 1;
+  p.strokes += 1;
   game.trail = [];
+
+  // schot-effecten: flits, ring en een straal deeltjes in de speelrichting
+  spawnRing(b.x, b.y, col.rgb, 34 + power * 52);
+  spawnBurst(b.x, b.y, col.rgb, 10 + Math.round(power * 16), Math.cos(game.aim), Math.sin(game.aim));
+  game.shake = 2 + power * 5;
   SFX.putt(power);
+}
+
+function setupHit(p) {
+  const n = setupButtonAt(p);
+  if (n) startGame(n);
+}
+
+function setupButtonAt(p) {
+  for (let i = 0; i < MAX_PLAYERS; i++) {
+    const cx = W / 2 + (i - 1.5) * 160, cy = H / 2 + 40;
+    if (Math.hypot(p.x - cx, p.y - cy) < 58) return i + 1;
+  }
+  return 0;
 }
 
 function pos(e) {
@@ -375,8 +491,13 @@ cv.addEventListener("pointerdown", (e) => {
   e.preventDefault();
   const p = pos(e);
   game.mouse = p;
-  if (game.state === "done") { restart(); return; }
-  if (game.state === "sunk") { game.sunkAt = -10; return; }
+
+  if (game.state === "setup") { setupHit(p); return; }
+  if (game.state === "done") { game.state = "setup"; setHint("setup"); return; }
+  if (game.state === "holeEnd" || game.state === "sunk") {
+    game.sunkAt = -100;                  // meteen door
+    return;
+  }
   if (game.state === "aim") { aimAt(p.x, p.y); startCharge(); return; }
   if (game.state === "charge") { shoot(); return; }
 });
@@ -387,18 +508,21 @@ addEventListener("keydown", (e) => {
   const k = e.key;
   if ([" ", "Enter", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(k)) e.preventDefault();
 
-  if (k === "r" || k === "R") {
-    if (game.state === "aim" || game.state === "charge") loadHole(game.idx);
+  if (game.state === "setup") {
+    if (k >= "1" && k <= String(MAX_PLAYERS)) { startGame(Number(k)); return; }
+    if (k === "Enter" || k === " ") { startGame(1); return; }
     return;
   }
   if (game.state === "done") {
-    if (k === "Enter" || k === " " || k === "n" || k === "N") restart();
+    if (k === "Enter" || k === " " || k === "n" || k === "N") { game.state = "setup"; setHint("setup"); }
     return;
   }
-  if (game.state === "sunk") {
-    if (k === "Enter" || k === " ") {
-      game.sunkAt = -10;                  // meteen door naar het volgende gaatje
-    }
+  if (game.state === "sunk" || game.state === "holeEnd") {
+    if (k === "Enter" || k === " ") game.sunkAt = -100;
+    return;
+  }
+  if (k === "r" || k === "R") {
+    if (game.state === "aim" || game.state === "charge") beginTurn();
     return;
   }
   if (k === "ArrowLeft") { game.aim -= 0.07; return; }
@@ -421,7 +545,6 @@ function roundRect(x, y, w, h, r) {
 }
 
 function drawField(h) {
-  // green
   const g = ctx.createLinearGradient(0, ROOM.y, 0, ROOM.y + ROOM.h);
   g.addColorStop(0, "#16361f");
   g.addColorStop(0.55, "#102a1a");
@@ -430,7 +553,6 @@ function drawField(h) {
   roundRect(ROOM.x, ROOM.y, ROOM.w, ROOM.h, 28);
   ctx.fill();
 
-  // maaibanen (afwisselend licht/donker, zoals een echt puttinggreen)
   ctx.save();
   roundRect(ROOM.x, ROOM.y, ROOM.w, ROOM.h, 28);
   ctx.clip();
@@ -439,6 +561,7 @@ function drawField(h) {
     ctx.fillRect(ROOM.x, y, ROOM.w, 76);
   }
   ctx.restore();
+
   ctx.strokeStyle = "#2a6242"; ctx.lineWidth = 7;
   roundRect(ROOM.x, ROOM.y, ROOM.w, ROOM.h, 28);
   ctx.stroke();
@@ -446,7 +569,6 @@ function drawField(h) {
   roundRect(ROOM.x + 6, ROOM.y + 6, ROOM.w - 12, ROOM.h - 12, 22);
   ctx.stroke();
 
-  // tee
   const tee = h.tee;
   ctx.fillStyle = "rgba(0,0,0,.35)";
   ctx.beginPath(); ctx.ellipse(tee.x + 3, tee.y + 4, 26, 15, 0, 0, Math.PI * 2); ctx.fill();
@@ -467,7 +589,6 @@ function drawBlocks(h) {
     roundRect(blk.x, blk.y, blk.w, blk.h, 9); ctx.fill();
     ctx.strokeStyle = "#44607f"; ctx.lineWidth = 2; ctx.stroke();
 
-    // bovenrand glimt
     ctx.strokeStyle = "rgba(160,200,255,.35)"; ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.moveTo(blk.x + 9, blk.y + 2.5); ctx.lineTo(blk.x + blk.w - 9, blk.y + 2.5);
@@ -479,7 +600,6 @@ function drawHole(h) {
   const b = game.ball;
   const near = Math.hypot(b.x - h.hole.x, b.y - h.hole.y);
 
-  // gloed als de bal dichtbij is
   if (near < 120 && game.state === "moving") {
     const a = 0.22 * (1 - near / 120);
     ctx.fillStyle = `rgba(125,255,179,${a})`;
@@ -494,7 +614,6 @@ function drawHole(h) {
   ctx.beginPath(); ctx.arc(h.hole.x, h.hole.y, 20, 0, Math.PI * 2); ctx.fill();
   ctx.strokeStyle = "#2c5a3f"; ctx.lineWidth = 3; ctx.stroke();
 
-  // vlag met een wapperend doekje
   ctx.strokeStyle = "#dce9f8"; ctx.lineWidth = 3; ctx.lineCap = "round";
   ctx.beginPath(); ctx.moveTo(h.hole.x, h.hole.y - 6); ctx.lineTo(h.hole.x, h.hole.y - 82); ctx.stroke();
 
@@ -511,16 +630,27 @@ function drawHole(h) {
 
   ctx.fillStyle = "#e8eef7";
   ctx.beginPath(); ctx.arc(h.hole.x, h.hole.y - 84, 2.4, 0, Math.PI * 2); ctx.fill();
+
+  // eerder afgemaakte spelers: klein balletje in hun eigen kleur bij de hole
+  game.players.forEach((p, i) => {
+    if (!p.active || i === game.turn) return;
+    if (p.scores[game.holeIdx] === undefined) return;
+    const off = (i - 1.5) * 13;
+    ctx.fillStyle = p.color;
+    ctx.globalAlpha = 0.75;
+    ctx.beginPath(); ctx.arc(h.hole.x + off, h.hole.y + 26, 5, 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = 1;
+  });
 }
 
 function drawBall() {
   const b = game.ball;
+  const col = activeColor();
 
-  // trail
   for (let i = 0; i < game.trail.length; i++) {
     const p = game.trail[i];
     const a = (i / game.trail.length) * 0.35;
-    ctx.fillStyle = `rgba(200,230,255,${a})`;
+    ctx.fillStyle = `rgba(${col.rgb},${a})`;
     ctx.beginPath();
     ctx.arc(p.x, p.y, BR * (0.35 + (i / game.trail.length) * 0.6), 0, Math.PI * 2);
     ctx.fill();
@@ -531,35 +661,34 @@ function drawBall() {
 
   const bg = ctx.createRadialGradient(b.x - 4, b.y - 5, 1, b.x, b.y, BR);
   bg.addColorStop(0, "#ffffff");
-  bg.addColorStop(0.75, "#dde8f5");
-  bg.addColorStop(1, "#93a8c2");
+  bg.addColorStop(0.45, col.main);
+  bg.addColorStop(1, "rgba(40,50,64,.95)");
   ctx.fillStyle = bg;
   ctx.beginPath(); ctx.arc(b.x, b.y, BR, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = "#f2f8ff"; ctx.lineWidth = 1.4; ctx.stroke();
+  ctx.strokeStyle = "rgba(255,255,255,.85)"; ctx.lineWidth = 1.4; ctx.stroke();
 }
 
 function drawAim() {
   const b = game.ball;
-  const charging = game.state === "charge";
-  if (!(game.state === "aim" || charging) || game.ball.moving) return;
+  const col = activeColor();
+  if (!(game.state === "aim" || game.state === "charge") || b.moving) return;
 
+  const charging = game.state === "charge";
   const power = charging ? game.power : Math.min(1, Math.hypot(game.mouse.x - b.x, game.mouse.y - b.y) / 380);
   const len = 110 + power * 210;
-  const hue = 130 - power * 110;
 
   ctx.save();
   ctx.lineCap = "round";
   ctx.setLineDash(charging ? [] : [10, 12]);
-  ctx.strokeStyle = `hsla(${hue} 90% 62% / ${charging ? 0.95 : 0.6})`;
+  ctx.strokeStyle = `rgba(${col.rgb},${charging ? 0.95 : 0.6})`;
   ctx.lineWidth = charging ? 7 : 4;
   ctx.beginPath(); ctx.moveTo(b.x, b.y);
   ctx.lineTo(b.x + Math.cos(game.aim) * len, b.y + Math.sin(game.aim) * len);
   ctx.stroke();
   ctx.setLineDash([]);
 
-  // pijlpunt
   const tx = b.x + Math.cos(game.aim) * len, ty = b.y + Math.sin(game.aim) * len;
-  ctx.fillStyle = `hsl(${hue} 90% 62%)`;
+  ctx.fillStyle = col.main;
   ctx.beginPath();
   ctx.moveTo(tx + Math.cos(game.aim) * 16, ty + Math.sin(game.aim) * 16);
   ctx.lineTo(tx + Math.cos(game.aim + 2.4) * 13, ty + Math.sin(game.aim + 2.4) * 13);
@@ -569,7 +698,8 @@ function drawAim() {
 }
 
 function drawPowerBar() {
-  if (!(game.state === "charge")) return;
+  if (game.state !== "charge") return;
+  const col = activeColor();
   const w = 460, x = W / 2 - w / 2, y = ROOM.y + ROOM.h - 52;
   ctx.fillStyle = "rgba(6,12,20,.72)";
   roundRect(x - 14, y - 30, w + 28, 62, 14); ctx.fill();
@@ -586,58 +716,214 @@ function drawPowerBar() {
   g.addColorStop(1, "#ff5f6d");
   ctx.fillStyle = g;
   roundRect(x, y, Math.max(6, w * game.power), 18, 9); ctx.fill();
-  ctx.strokeStyle = "rgba(255,255,255,.55)"; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.moveTo(x + w * game.power, y - 5); ctx.lineTo(x + w * game.power, y + 23); ctx.stroke();
+  ctx.strokeStyle = col.main; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(x + w * game.power, y - 6); ctx.lineTo(x + w * game.power, y + 24); ctx.stroke();
 }
 
 function drawHUD(h) {
-  const streak = game.streak;
+  const col = activeColor();
+  const p = activePlayer();
+
   ctx.textAlign = "left";
   ctx.fillStyle = "#5d7a9e"; ctx.font = "600 20px system-ui";
-  ctx.fillText(`${T("HOLE", "HOLE")} ${game.idx + 1}/${HOLES.length}`, ROOM.x, 60);
+  ctx.fillText(`${T("HOLE", "HOLE")} ${game.holeIdx + 1}/${HOLES.length}`, ROOM.x, 60);
   ctx.fillStyle = "#eaf3ff"; ctx.font = "800 42px system-ui";
   ctx.fillText(`Par ${h.par}`, ROOM.x, 106);
 
+  // actieve speler
   ctx.textAlign = "center";
-  ctx.fillStyle = "#5d7a9e"; ctx.font = "600 20px system-ui";
-  ctx.fillText(T("STROKES", "SLAGEN"), W / 2, 60);
-  ctx.fillStyle = "#7dffb3"; ctx.font = "800 50px system-ui";
-  ctx.fillText(String(game.strokes), W / 2, 108);
-
-  ctx.textAlign = "right";
-  ctx.fillStyle = "#5d7a9e"; ctx.font = "600 20px system-ui";
-  ctx.fillText(T("TOTAL", "TOTAAL"), ROOM.x + ROOM.w, 60);
-  ctx.fillStyle = "#9fd8ff"; ctx.font = "800 42px system-ui";
-  ctx.fillText(String(game.total), ROOM.x + ROOM.w, 106);
-
-  // streak + record, tussen hole en strokes
-  if (streak >= 2) {
-    ctx.textAlign = "left";
-    const pulse = 1 + Math.sin(game.t * 8) * 0.05;
-    ctx.save();
-    ctx.translate(ROOM.x + 152, 88); ctx.scale(pulse, pulse);
-    ctx.fillStyle = "#ffca4a"; ctx.font = "800 22px system-ui";
-    ctx.fillText(`${T("STREAK", "REEKS")} ×${streak}`, 0, 0);
-    ctx.restore();
+  if (playerCount() > 1) {
+    ctx.fillStyle = col.main; ctx.font = "800 22px system-ui";
+    ctx.fillText(`${T("PLAYER", "SPELER")} ${game.turn + 1}`, W / 2, 58);
+    if (p.streak >= 2) {
+      ctx.fillStyle = "#ffca4a"; ctx.font = "700 16px system-ui";
+      ctx.fillText(`${T("STREAK", "REEKS")} ×${p.streak}`, W / 2 + 118, 96);
+    }
+  } else {
+    ctx.fillStyle = "#5d7a9e"; ctx.font = "600 20px system-ui";
+    ctx.fillText(T("STROKES", "SLAGEN"), W / 2, 60);
+    if (p.streak >= 2) {
+      ctx.fillStyle = "#ffca4a"; ctx.font = "700 16px system-ui";
+      ctx.fillText(`${T("STREAK", "REEKS")} ×${p.streak}`, W / 2 + 110, 88);
+    }
   }
-  if (game.best > 0) {
-    ctx.textAlign = "right";
+  ctx.fillStyle = col.main; ctx.font = "800 50px system-ui";
+  ctx.fillText(String(p.strokes), W / 2, 112);
+
+  // scorebord rechts: per speler de totalen
+  ctx.textAlign = "right";
+  const active = game.players.filter((x) => x.active);
+  active.forEach((pl, i) => {
+    const y = 46 + i * 30;
+    const me = active.indexOf(p) === i;
+    const total = pl.scores.reduce((a, x) => a + (x || 0), 0);
+    ctx.fillStyle = pl.color;
+    ctx.beginPath(); ctx.arc(ROOM.x + ROOM.w - 118, y - 6, 5, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = me ? "#eaf3ff" : "#7d8fa8";
+    ctx.font = me ? "800 22px system-ui" : "600 21px system-ui";
+    ctx.fillText(`P${game.players.indexOf(pl) + 1}  ${total}`, ROOM.x + ROOM.w, y);
+    if (me) {
+      ctx.strokeStyle = `rgba(${pl.rgb},.7)`; ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(ROOM.x + ROOM.w - 104, y + 6);
+      ctx.lineTo(ROOM.x + ROOM.w, y + 6);
+      ctx.stroke();
+    }
+  });
+
+  if (game.best > 0 && playerCount() === 1) {
     ctx.fillStyle = "#4d6684"; ctx.font = "600 16px system-ui";
-    ctx.fillText(`${T("best round", "beste ronde")} ${game.best}`, ROOM.x + ROOM.w, 140);
+    ctx.fillText(`${T("best round", "beste ronde")} ${game.best}`, ROOM.x + ROOM.w, 46 + active.length * 30 + 4);
   }
 }
 
 function drawParticles() {
+  for (const r of game.rings) {
+    const k = 1 - r.life / r.max;
+    ctx.strokeStyle = `rgba(${r.rgb},${0.55 * (1 - k)})`;
+    ctx.lineWidth = 3 + 4 * (1 - k);
+    ctx.beginPath(); ctx.arc(r.x, r.y, r.r, 0, Math.PI * 2); ctx.stroke();
+  }
   for (const p of game.particles) {
-    ctx.fillStyle = `hsla(${p.hue} 95% 68% / ${Math.min(1, p.life / p.max)})`;
+    ctx.fillStyle = `rgba(${p.rgb},${Math.min(1, p.life / p.max)})`;
     ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2); ctx.fill();
   }
 }
 
+function drawSetup() {
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#7dffb3"; ctx.font = "800 78px system-ui";
+  ctx.fillText("MINI GOLF", W / 2, H / 2 - 180);
+  ctx.fillStyle = "#cfe0f5"; ctx.font = "600 30px system-ui";
+  ctx.fillText(T("How many players?", "Met hoeveel spelers?"), W / 2, H / 2 - 118);
+
+  for (let i = 0; i < MAX_PLAYERS; i++) {
+    const cx = W / 2 + (i - 1.5) * 160, cy = H / 2 + 40;
+    const hot = setupButtonAt(game.mouse) === i + 1;
+    const c = COLORS[i];
+
+    if (hot) {
+      ctx.fillStyle = `rgba(${c.rgb},.18)`;
+      ctx.beginPath(); ctx.arc(cx, cy, 70, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.fillStyle = `rgba(${c.rgb},${hot ? 0.95 : 0.55})`;
+    ctx.beginPath(); ctx.arc(cx, cy, 52, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#06121b"; ctx.font = "800 44px system-ui";
+    ctx.fillText(String(i + 1), cx, cy + 16);
+    ctx.fillStyle = hot ? "#eaf3ff" : "#8ba0b8"; ctx.font = "600 18px system-ui";
+    ctx.fillText(T(i === 0 ? "player" : "players", i === 0 ? "speler" : "spelers"), cx, cy + 92);
+  }
+
+  ctx.fillStyle = "#8ba0b8"; ctx.font = "600 20px system-ui";
+  ctx.fillText(
+    T("click a number, or press 1-4 · players take turns per hole",
+      "klik een getal of druk 1-4 · spelers spelen om de beurt per gaatje"),
+    W / 2, H / 2 + 190);
+
+}
+
+function drawHoleEnd() {
+  ctx.fillStyle = "rgba(4,8,14,.72)";
+  roundRect(W / 2 - 300, H / 2 - 130, 600, 260, 22); ctx.fill();
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#eaf3ff"; ctx.font = "800 34px system-ui";
+  ctx.fillText(`${T("HOLE", "HOLE")} ${game.holeIdx + 1} — ${T("RESULTS", "UITSLAG")}`, W / 2, H / 2 - 78);
+
+  let y = H / 2 - 28;
+  game.players.forEach((p, i) => {
+    if (!p.active) return;
+    ctx.textAlign = "center";
+    ctx.fillStyle = p.color; ctx.font = "800 26px system-ui";
+    const strokes = p.scores[game.holeIdx];
+    const txt = `${T("Player", "Speler")} ${i + 1}:  ${strokes ?? "-"}`;
+    ctx.fillText(txt, W / 2 - 130, y);
+    if (game.holeWinner === i) {
+      ctx.fillStyle = "#ffd166"; ctx.font = "700 20px system-ui";
+      ctx.fillText(T("best!", "beste!"), W / 2 + 70, y);
+    }
+    y += 34;
+  });
+
+  const done = game.t - game.sunkAt;
+  ctx.fillStyle = "#7d8ba1"; ctx.font = "600 18px system-ui";
+  ctx.fillText(T("next in a moment…", "zo verder…"), W / 2, H / 2 + 108);
+  ctx.fillStyle = "rgba(125,255,179,.5)";
+  roundRect(W / 2 - 100, H / 2 + 118, 200 * Math.min(1, done / 2.4), 4, 2); ctx.fill();
+}
+
+function drawDone() {
+  const active = game.players.filter((p) => p.active);
+  ctx.fillStyle = "rgba(4,8,14,.90)";
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#7dffb3"; ctx.font = "800 56px system-ui";
+  ctx.fillText(T("ROUND COMPLETE", "RONDE KLAAR"), W / 2, 120);
+
+  const winners = game.winners.map((i) => active[i]);
+  const names = game.winners.map((i) => `P${game.players.indexOf(active[i]) + 1}`).join(" & ");
+  ctx.fillStyle = "#ffd166"; ctx.font = "800 40px system-ui";
+  ctx.fillText(`${names} ${T("WINS", "WINT")}`, W / 2, 176);
+
+  // tabel
+  const cols = HOLES.length;
+  const left = W / 2 - 420, top = 250;
+  const colW = 70;
+  ctx.font = "700 22px system-ui";
+  ctx.fillStyle = "#5d7a9e";
+  ctx.textAlign = "right";
+  ctx.fillText(T("HOLE", "HOLE"), left + 40, top - 18);
+  for (let i = 0; i < cols; i++) {
+    ctx.fillStyle = "#5d7a9e";
+    ctx.fillText(String(i + 1), left + 120 + i * colW, top - 18);
+  }
+  ctx.fillStyle = "#5d7a9e";
+  ctx.fillText(T("TOTAL", "TOTAAL"), left + 150 + cols * colW + 60, top - 18);
+
+  active.forEach((p, pi) => {
+    const y = top + 32 + pi * 44;
+    const total = p.scores.reduce((a, x) => a + (x || 0), 0);
+    const isWinner = game.winners.includes(pi);
+
+    if (isWinner) {
+      ctx.fillStyle = `rgba(${p.rgb},.10)`;
+      roundRect(left - 10, y - 28, 620, 36, 10); ctx.fill();
+    }
+
+    ctx.textAlign = "right";
+    ctx.fillStyle = p.color; ctx.font = "800 24px system-ui";
+    ctx.fillText(`P${game.players.indexOf(p) + 1}`, left + 40, y);
+
+    ctx.font = "700 22px system-ui";
+    for (let i = 0; i < cols; i++) {
+      const v = p.scores[i];
+      const par = HOLES[i].par;
+      ctx.fillStyle = v === undefined ? "#40536b" : v < par ? "#7dffb3" : v === par ? "#cfe0f5" : "#ff9aa2";
+      ctx.fillText(String(v ?? "-"), left + 120 + i * colW, y);
+    }
+
+    ctx.fillStyle = isWinner ? "#ffd166" : "#9fd8ff";
+    ctx.font = "800 26px system-ui";
+    ctx.fillText(String(total), left + 150 + cols * colW + 60, y);
+  });
+
+  if (game.newRecord) {
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#7dffb3"; ctx.font = "800 30px system-ui";
+    ctx.fillText(T("NEW RECORD!", "NIEUW RECORD!"), W / 2, H - 150);
+  }
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#9fd8ff"; ctx.font = "600 24px system-ui";
+  ctx.fillText(T("Press Enter for new players", "Druk op Enter voor nieuwe spelers"), W / 2, H - 90);
+}
+
 function draw() {
   ctx.clearRect(0, 0, W, H);
-  const h = HOLES[game.idx];
 
+  if (game.state === "setup") { drawSetup(); return; }
+
+  const h = HOLES[game.holeIdx];
+  if (BG) { ctx.fillStyle = "rgba(4,8,14,.58)"; ctx.fillRect(0, 0, W, H); }
   ctx.save();
   if (game.shake > 0.2) {
     ctx.translate((Math.random() - 0.5) * game.shake, (Math.random() - 0.5) * game.shake);
@@ -652,7 +938,6 @@ function draw() {
   drawHUD(h);
   drawPowerBar();
 
-  // cursor
   ctx.strokeStyle = "rgba(255,255,255,.6)"; ctx.lineWidth = 2;
   ctx.beginPath(); ctx.arc(game.mouse.x, game.mouse.y, 9, 0, Math.PI * 2); ctx.stroke();
   ctx.fillStyle = "rgba(255,255,255,.25)";
@@ -660,60 +945,30 @@ function draw() {
 
   ctx.restore();
 
-  // overlay na een geslaagde hole
   if (game.sunk && game.result) {
     const r = game.result;
+    const col = COLORS[r.player % COLORS.length];
     ctx.textAlign = "center";
-    ctx.fillStyle = "rgba(4,8,14,.55)";
-    roundRect(W / 2 - 260, H / 2 - 96, 520, 176, 22); ctx.fill();
+    ctx.fillStyle = "rgba(4,8,14,.60)";
+    roundRect(W / 2 - 300, H / 2 - 100, 600, 180, 22); ctx.fill();
+    if (playerCount() > 1) {
+      ctx.fillStyle = col.main; ctx.font = "700 24px system-ui";
+      ctx.fillText(`${T("Player", "Speler")} ${r.player + 1}`, W / 2, H / 2 - 56);
+    }
     ctx.fillStyle = r.label === "PAR" ? "#9fd8ff" : "#ffd166";
     ctx.font = "800 52px system-ui";
-    ctx.fillText(r.label, W / 2, H / 2 - 14);
+    ctx.fillText(r.label, W / 2, H / 2 - 8);
     ctx.fillStyle = "#cfe0f5"; ctx.font = "600 26px system-ui";
-    ctx.fillText(`${game.strokes} ${game.strokes === 1 ? T("stroke", "slag") : T("strokes", "slagen")} · par ${h.par}`,
-      W / 2, H / 2 + 34);
+    ctx.fillText(`${r.strokes} ${r.strokes === 1 ? T("stroke", "slag") : T("strokes", "slagen")} · par ${h.par}`,
+      W / 2, H / 2 + 38);
     if (r.streak >= 2) {
       ctx.fillStyle = "#ffca4a"; ctx.font = "700 22px system-ui";
-      ctx.fillText(`${T("streak", "reeks")} ×${r.streak}`, W / 2, H / 2 + 66);
+      ctx.fillText(`${T("streak", "reeks")} ×${r.streak}`, W / 2, H / 2 + 70);
     }
   }
 
-  if (game.state === "done") {
-    const par = HOLES.reduce((a, x) => a + x.par, 0);
-    const diff = game.total - par;
-    ctx.fillStyle = "rgba(4,8,14,.90)";
-    ctx.fillRect(0, 0, W, H);
-    ctx.textAlign = "center";
-    ctx.fillStyle = "#7dffb3"; ctx.font = "800 62px system-ui";
-    ctx.fillText(T("ROUND COMPLETE", "RONDE KLAAR"), W / 2, 190);
-    ctx.fillStyle = "#eaf3ff"; ctx.font = "700 32px system-ui";
-    const verdict = diff === 0 ? "par"
-      : diff > 0 ? `${diff} ${T("over par", "boven par")}`
-                 : `${-diff} ${T("under par", "onder par")}`;
-    ctx.fillText(`${game.total} ${T("strokes", "slagen")} · par ${par} (${verdict})`, W / 2, 246);
-
-    ctx.font = "600 23px system-ui";
-    for (let i = 0; i < HOLES.length; i++) {
-      const y = 320 + i * 44;
-      ctx.textAlign = "right"; ctx.fillStyle = "#9fd8ff";
-      ctx.fillText(`${T("Hole", "Hole")} ${i + 1}`, W / 2 - 40, y);
-      ctx.textAlign = "left"; ctx.fillStyle = "#cfe0f5";
-      ctx.fillText(`${game.scores[i] ?? "-"} (par ${HOLES[i].par})`, W / 2 + 40, y);
-    }
-
-    ctx.textAlign = "center";
-    const newBest = game.best > 0 && game.total <= game.best;
-    ctx.fillStyle = "#ffca4a"; ctx.font = "700 26px system-ui";
-    ctx.fillText(
-      `${T("holes in one", "holes in one")}: ${game.holeInOnes} · ${T("best streak", "beste reeks")}: ${game.bestStreak}`,
-      W / 2, 570);
-    if (newBest) {
-      ctx.fillStyle = "#7dffb3"; ctx.font = "800 30px system-ui";
-      ctx.fillText(T("NEW RECORD!", "NIEUW RECORD!"), W / 2, 616);
-    }
-    ctx.fillStyle = "#9fd8ff"; ctx.font = "600 24px system-ui";
-    ctx.fillText(T("Press Enter for a new round", "Druk op Enter voor een nieuwe ronde"), W / 2, H - 70);
-  }
+  if (game.state === "holeEnd") drawHoleEnd();
+  if (game.state === "done") drawDone();
 }
 
 // ---------------------------------------------------------------- loop -----
@@ -726,7 +981,7 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
-restart();
+game.state = "setup";
 requestAnimationFrame(frame);
 </script>
 </body>
