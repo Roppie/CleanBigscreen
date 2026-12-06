@@ -7,6 +7,13 @@ full-screen player, and streaming services as Chromium web apps.
 
 Works on **x86_64** (old laptops, mini-PCs) and **ARM64** (Raspberry Pi 4/5).
 
+**Belgian edition.** The defaults are built around what actually works here:
+VRT MAX, VTM GO, Play, WTV and RTBF Auvio, the Flemish public radio streams
+(VRT), and the free services that are not geo-blocked (Plex, ARTE, wedotv,
+NASA+, Internet Archive, Filmzie, Rakuten Viki, Nick Jr., Cartoon Network).
+Nothing in the code is Belgium-specific — swap `config/*.json` and it becomes
+your country's edition.
+
 > This repository is my own TV box, published so others can fork it. Everything
 > personal (browser profiles, cookies, logins, wifi, tokens) stays out of the
 > repo — see [Privacy](#privacy). The UI is English by default and Dutch when
@@ -19,7 +26,7 @@ Works on **x86_64** (old laptops, mini-PCs) and **ARM64** (Raspberry Pi 4/5).
 |---|---|
 | ![New row](docs/screenshots/09-new-row-en.jpg) | ![Local streaming](docs/screenshots/08-local-streaming-en.jpg) |
 | ![Free streaming](docs/screenshots/02-streaming-en.jpg) | ![Live tv](docs/screenshots/03-live-tv-en.jpg) |
-| ![Radio overlay](docs/screenshots/07-radio-overlay-nl.jpg) | ![Radio player](docs/screenshots/04-radio-player.jpg) |
+| ![Radio player, Dutch](docs/screenshots/07-radio-player-nl.jpg) | ![Radio player, English](docs/screenshots/04-radio-player.jpg) |
 
 ![Sidebar with navigation](docs/screenshots/05-sidebar-en.jpg)
 
@@ -32,7 +39,7 @@ is in the [language section](#language-i18n).*
 
 | Part | What it does |
 |---|---|
-| **Continue watching / New** | Rows with resumable films and episodes from VRT MAX, VTM GO, Play, WTV, Plex … (`verderkijken-json`, `nieuw-json`) |
+| **Continue watching / New** | Rows with resumable films and episodes, and new episodes, from every source below (`verderkijken-json`, `nieuw-json`) |
 | **Local streaming** | Tiles for VRT MAX, VTM GO, Play, WTV, RTBF Auvio (their own `.desktop` launchers) |
 | **Free streaming** | Plex, ARTE, wedotv, NASA+, Internet Archive, Filmzie, Rakuten Viki, Nick Jr., Cartoon Network |
 | **Live tv** | Channel picker with 19 channels from `config/channels.json` (VRT, VTM, Sporza, …) |
@@ -40,6 +47,16 @@ is in the [language section](#language-i18n).*
 | **Search** | Plasma's own search overlay (apps + web results) |
 | **Remote control** | Arrows/Enter/Back work; `plasma-remotecontrollers` optional |
 | **Automatic updates** | `cleanbigscreen-update.timer`: 2 min after boot, then `git pull` every 6 hours |
+
+### Where the rows come from
+
+| Source | How it is read |
+|---|---|
+| VRT MAX, VTM GO, Play, WTV, RTBF Auvio, ARTE, wedotv, NASA+, Internet Archive, Filmzie, Rakuten Viki | the Chromium history of their web apps — only real watch pages match, so homepages, search results and logins never show up (`WEB_SOURCES` / `WATCH_PATTERNS` in `verderkijken-json`) |
+| Stremio | the local Stremio library (`library_recent`), including the real progress percentage |
+| Kodi | bookmarks in `MyVideos*.db` |
+| YouTube | the YouTube web app (at most 4 items, so the row stays a mix) |
+| Plex | the Plex tile: Plex HTPC (flatpak) if installed, otherwise the Plex web app. Plex keeps its watch state on its own server, so Plex titles do not appear in these rows |
 
 The QML is a **user override** of `org.kde.bigscreen.homescreen`: your system
 stays stock Plasma Bigscreen, only the homescreen plasmoid is replaced.
@@ -51,13 +68,13 @@ Everything CleanBigscreen touches lives in your own `$HOME`; nothing goes into
 ### x86_64 — Fedora KDE or Nobara
 
 ```bash
-sudo dnf install -y git && git clone https://github.com/<your-username>/CleanBigscreen.git ~/CleanBigscreen && ~/CleanBigscreen/install.sh && systemctl --user restart plasma-plasmashell.service
+sudo dnf install -y git && git clone https://github.com/Roppie/CleanBigscreen.git ~/CleanBigscreen && ~/CleanBigscreen/install.sh && systemctl --user restart plasma-plasmashell.service
 ```
 
 ### Raspberry Pi 4/5 — Raspberry Pi OS (64-bit, with desktop)
 
 ```bash
-sudo apt update && sudo apt install -y git && git clone https://github.com/<your-username>/CleanBigscreen.git ~/CleanBigscreen && ~/CleanBigscreen/install.sh && systemctl --user restart plasma-plasmashell.service
+sudo apt update && sudo apt install -y git && git clone https://github.com/Roppie/CleanBigscreen.git ~/CleanBigscreen && ~/CleanBigscreen/install.sh && systemctl --user restart plasma-plasmashell.service
 ```
 
 Then log in to the streaming services: open each tile once. Those logins stay in
@@ -145,7 +162,7 @@ To make a **fork**:
 
 ```bash
 # on GitHub: Fork → then locally
-git clone https://github.com/<your-username>/CleanBigscreen.git
+git clone https://github.com/Roppie/CleanBigscreen.git
 cd CleanBigscreen
 $EDITOR config/channels.json config/radio.json config/tiles.json
 git commit -am "my own channels" && git push
@@ -154,7 +171,7 @@ git commit -am "my own channels" && git push
 And on the box:
 
 ```bash
-git -C ~/.local/share/cleanbigscreen remote set-url origin https://github.com/<your-username>/CleanBigscreen.git
+git -C ~/.local/share/cleanbigscreen remote set-url origin https://github.com/Roppie/CleanBigscreen.git
 systemctl --user start cleanbigscreen-update.service
 ```
 
