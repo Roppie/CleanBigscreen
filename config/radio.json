@@ -2,28 +2,28 @@
   {
     "id": "radio1",
     "name": "Radio 1",
-    "sub": "VRT · nieuws & sport",
+    "sub": "VRT · news & sport",
     "color": "#c8102e",
     "stream": "https://icecast.vrtcdn.be/radio1-high.mp3"
   },
   {
     "id": "radio2",
     "name": "Radio 2",
-    "sub": "VRT · Vlaams-Brabant",
+    "sub": "VRT · Flemish Brabant",
     "color": "#8e1a5c",
     "stream": "https://icecast.vrtcdn.be/ra2vlb-high.mp3"
   },
   {
     "id": "klara",
     "name": "Klara",
-    "sub": "VRT · klassiek",
+    "sub": "VRT · classical",
     "color": "#5b3f9e",
     "stream": "https://icecast.vrtcdn.be/klara-high.mp3"
   },
   {
     "id": "stubru",
     "name": "Studio Brussel",
-    "sub": "VRT · alternatief",
+    "sub": "VRT · alternative",
     "color": "#111214",
     "stream": "https://icecast.vrtcdn.be/stubru-high.mp3"
   },
@@ -37,28 +37,28 @@
   {
     "id": "ketnet",
     "name": "Ketnet Hits",
-    "sub": "VRT · voor kids",
+    "sub": "VRT · for kids",
     "color": "#e8a400",
     "stream": "https://icecast.vrtcdn.be/ketnetradio-high.mp3"
   },
   {
     "id": "radio1classics",
     "name": "Radio 1 Classics",
-    "sub": "VRT · klassiekers",
+    "sub": "VRT · classics",
     "color": "#8c1c2b",
     "stream": "https://icecast.vrtcdn.be/radio1_classics-high.mp3"
   },
   {
     "id": "klaracontinuo",
     "name": "Klara Continuo",
-    "sub": "VRT · non-stop klassiek",
+    "sub": "VRT · non-stop classical",
     "color": "#3f2f78",
     "stream": "https://icecast.vrtcdn.be/klaracontinuo-high.mp3"
   },
   {
     "id": "tijdloze",
     "name": "De Tijdloze",
-    "sub": "VRT · StuBru tijdloos",
+    "sub": "VRT · StuBru timeless",
     "color": "#2b2f36",
     "stream": "https://icecast.vrtcdn.be/stubru_tijdloze-high.mp3"
   },
@@ -100,14 +100,14 @@
   {
     "id": "clubfm",
     "name": "Club FM",
-    "sub": "West-Vlaanderen",
+    "sub": "West Flanders",
     "color": "#b3202a",
     "stream": "https://www.clubfmserver.be/radioclubfm.mp3"
   },
   {
     "id": "vbro",
     "name": "VBRO",
-    "sub": "West-Vlaanderen",
+    "sub": "West Flanders",
     "color": "#1f5fa9",
     "stream": "https://streams.radiohuis.com/vbro"
   }

@@ -139,9 +139,12 @@ sudo_ready() {
 pkg_install() {
     local pkg
     if [ "$DRY" -eq 0 ] && ! sudo_ready; then
-        warn "sudo vraagt een wachtwoord en er is geen terminal.
-        Installeer deze pakketten zelf of draai ./install.sh in een gewone terminal:
-        $*"
+        if [ "${SUDO_WARNED:-0}" -eq 0 ]; then
+            SUDO_WARNED=1
+            warn "sudo vraagt een wachtwoord en er is geen terminal.
+        Sla de pakketten over; installeer ze zelf of draai ./install.sh in een
+        gewone terminal (nu overgeslagen: $*)"
+        fi
         return 0
     fi
     for pkg in "$@"; do

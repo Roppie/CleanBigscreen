@@ -60,3 +60,6 @@ radio-player.generated.html
 Thumbs.db
 __pycache__/
 *.pyc
+
+# door install.sh gerenderde bestanden (desktop-files, icons)
+generated/

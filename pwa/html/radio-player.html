@@ -230,13 +230,17 @@ const TEXT = {
     hint: "\u2190 \u2192 station &nbsp;\u00b7&nbsp; \u2191 \u2193 volume &nbsp;\u00b7&nbsp; v visualisation (1-6) &nbsp;\u00b7&nbsp; esc to close",
     visualisation: "Next visualisation (v)",
     previous: "Previous station",
-    next: "Next station"
+    next: "Next station",
+    connecting: "Connecting\u2026",
+    unreachable: "Stream unavailable"
   },
   nl: {
     hint: "\u2190 \u2192 zender &nbsp;\u00b7&nbsp; \u2191 \u2193 volume &nbsp;\u00b7&nbsp; v visualisatie (1-6) &nbsp;\u00b7&nbsp; esc sluiten",
     visualisation: "Volgende visualisatie (v)",
     previous: "Vorige zender",
-    next: "Volgende zender"
+    next: "Volgende zender",
+    connecting: "Verbinden\u2026",
+    unreachable: "Stream niet bereikbaar"
   }
 };
 const T = TEXT[LANG] || TEXT.en;
@@ -672,7 +676,7 @@ async function select(i, autoplay) {
 function play() {
   if (actx && actx.state === "suspended") actx.resume();
   const p = audio.play();
-  if (p && p.catch) p.catch(() => setStatus("Verbinden\u2026", ""));
+  if (p && p.catch) p.catch(() => setStatus(T.connecting, ""));
 }
 
 // Pauzeren kan niet meer: als de stream (of een media-toets) toch op pauze
@@ -708,9 +712,9 @@ audio.addEventListener("playing", () => {
 audio.addEventListener("pause", () => {
   keepPlaying();
 });
-audio.addEventListener("waiting", () => setStatus("Verbinden\u2026", ""));
-audio.addEventListener("stalled", () => setStatus("Verbinden\u2026", ""));
-audio.addEventListener("error", () => setStatus("Stream niet bereikbaar", "paused"));
+audio.addEventListener("waiting", () => setStatus(T.connecting, ""));
+audio.addEventListener("stalled", () => setStatus(T.connecting, ""));
+audio.addEventListener("error", () => setStatus(T.unreachable, "paused"));
 
 $("prev").onclick = () => select(idx - 1);
 $("next").onclick = () => select(idx + 1);

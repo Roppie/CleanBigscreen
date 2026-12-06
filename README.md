@@ -18,11 +18,11 @@ Works on **x86_64** (old laptops, mini-PCs) and **ARM64** (Raspberry Pi 4/5).
 |---|---|
 | ![Lokale streaming](docs/screenshots/08-local-streaming-en.jpg) | ![Gratis streaming](docs/screenshots/02-streaming-en.jpg) |
 | ![Live tv](docs/screenshots/03-live-tv-en.jpg) | ![Radio](docs/screenshots/07-radio-overlay-nl.jpg) |
-
-![Radiospeler](docs/screenshots/04-radio-player.jpg)
+| ![Zijbalk met navigatie](docs/screenshots/05-sidebar-en.jpg) | ![Radiospeler](docs/screenshots/04-radio-player.jpg) |
 
 *Screenshots van de echte box. De "Verder kijken"-rij is geblurd (kijklijst is
-persoonlijk); de rest is echt.*
+persoonlijk); de rest is echt. De UI is standaard Engels — de Nederlandse
+variant staat in de [i18n-sectie](#taal-i18n).*
 
 ## Wat je krijgt
 
@@ -184,10 +184,16 @@ die gecompileerd naar `~/.local/share/locale/nl/LC_MESSAGES/cleanbigscreen.mo`.
 * Andere talen → Engels (tot iemand een `<lang>.po` toevoegt; stuur gerust een
   PR).
 
-De radiospeler (HTML) doet hetzelfde met `navigator.language` en een eigen
-`TEXT`-tabel. Let op: de **datum** in de klok volgt de regio-instellingen van
-Plasma (Systeeminstellingen → Regio & taal), niet de UI-taal — daarom kan een
-Engelse UI best "zondag 6 december" tonen.
+Alle teksten die CleanBigscreen zelf toevoegt staan in
+`locale/cleanbigscreen.pot` (8 strings: rijen, tegels, zoekplaceholder). De
+radiospeler (HTML) doet hetzelfde met `navigator.language` en een eigen
+`TEXT`-tabel.
+
+Zendernamen en ondertitels zijn **data**, geen UI: die komen uit
+`config/channels.json` en `config/radio.json` en blijven zoals je ze zelf
+invult. Let op: de **datum** in de klok volgt de regio-instellingen van Plasma
+(Systeeminstellingen → Regio & taal), niet de UI-taal — daarom kan een Engelse
+UI best "zondag 6 december" tonen.
 
 | Engels | Nederlands |
 |---|---|
