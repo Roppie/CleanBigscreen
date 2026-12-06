@@ -8,7 +8,7 @@
 # CleanBigscreen — status & handoff
 
 Laatst bijgewerkt: 2026-12-06 (repo CleanBigscreen + install.sh voor x86_64/ARM64)
-Machine: `<user>@<tvbox-ip>` (hostnaam en wachtwoord weggelaten), plasmoid
+Machine: `<user>@<box-ip>` (hostnaam en wachtwoord weggelaten), plasmoid
 `org.kde.bigscreen.homescreen` als **user override** in
 `~/.local/share/plasma/plasmoids/`.
 
