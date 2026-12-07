@@ -18,6 +18,9 @@
     { "name": "Nick Jr.",        "icon": "webapp-nick-jr",          "desktop": "WebApp-NickJr.desktop" },
     { "name": "Cartoon Network", "icon": "webapp-cartoon-network",  "desktop": "WebApp-CartoonNetwork.desktop" }
   ],
+  "system": [
+    { "name": "Settings", "icon": "preferences-system", "desktop": "CleanBigscreen-Settings.desktop" }
+  ],
   "games": [
     { "name": "Pinball",   "icon": "game-pinball",  "desktop": "Game-Pinball.desktop" },
     { "name": "Snake",     "icon": "game-snake",    "desktop": "Game-Snake.desktop" },

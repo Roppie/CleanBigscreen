@@ -57,7 +57,8 @@ is in the [language section](#language-i18n).*
 | **Continue watching / New** | Rows with resumable films and episodes, and new episodes, from every source below (`verderkijken-json`, `nieuw-json`) |
 | **Local streaming** | Tiles for VRT MAX, VTM GO, Play, WTV, RTBF Auvio (their own `.desktop` launchers) |
 | **Free streaming** | Plex, ARTE, wedotv, NASA+, Internet Archive, Filmzie, Rakuten Viki, Nick Jr., Cartoon Network |
-| **Games** | Pinball, Snake and Mini golf — three self-written HTML5 games that work with a remote or airmouse, no network, no ads |
+| **CleanBigscreen** | The settings app: add or remove tiles from the rows with the remote, hide games you never play, restart the home screen — see [Settings app](#settings-app) |
+| **Games** | Everything on the box with the `Game` category — the three included HTML5 games (Pinball, Snake, Mini golf) **and** your Steam/Flatpak games, which appear here automatically |
 | **Live tv** | Channel picker with 19 channels from `config/channels.json` (VRT, VTM, Sporza, …) |
 | **Radio** | 16 stations from `config/radio.json`, with a full-screen player and 6 visualisations |
 | **Search** | Plasma's own search overlay (apps + web results) |
@@ -89,7 +90,7 @@ are plain HTML5 canvas games: one file each, no network, no ads, no tracking.
 
 | Game | Controls |
 |---|---|
-| **Pinball** | `←` `→` flippers, hold `Enter`/`Space` to pull the plunger (the meter on the right sinks) and let go to launch, `N` new game, `M` music. Bumpers, targets and the spinner build a multiplier (×1 … ×5); the three B-O-N lane lamps above the bumpers give a bonus when they are all lit, all four targets is a jackpot, and 5 000 points is an extra ball. The right-hand lane is a death zone: a ball that rolls back into it is lost, like the drain under the flippers. The flippers swing like real ones (fast up, slower back) and if you flick one just as the ball rolls off the tip you can still scoop it back up — "What a save!" |
+| **Pinball** | `←` `→` flippers, `N` new game, `M` music. There is no plunger to pull: the table launches the ball itself a moment after a ball is lost (the lamps on the right pulse until it does), so you can play with nothing but the two flipper keys. `Enter`/`Space`/click just skips the wait. Bumpers, targets and the spinner build a multiplier (×1 … ×5); the three B-O-N lane lamps above the bumpers give a bonus when they are all lit, all four targets is a jackpot, and 5 000 points is an extra ball. A ball that falls out of the map at the bottom is gone — under the flippers, or back down the right-hand lane. The flippers swing like real ones (fast up, slower back) and if you flick one just as the ball rolls off the tip you can still scoop it back up — "What a save!" |
 | **Snake** | arrows (or WASD) to steer, `Enter` start/restart, `Space` pause, `M` music. The edges wrap: leave on the right and you come back on the left. Eat within 2,2 s to chain a combo (×2 … ×5), and catch the golden apple before it disappears. A wandering chicken or a bottle costs you 40 points and two segments, so steer around them |
 | **Mini golf** | 1 to 4 players, each with their own colour, taking turns on the same hole. Player select with `←` `→` + `Enter`, or click a card. Airmouse: move to aim, click to lock the aim and start the power meter, click again to shoot (there is nothing to drag). Keyboard only works too: `←` `→` aim, `Enter`/`Space` charge and shoot, `R` replays the hole, `M` music. Eight holes that get stranger as you go: from a windmill and a sliding block to two islands with a canal and wooden bridges, a lake with a ferry that sails up and down, a conveyor belt that pushes you, a vortex that spits you back out, a bumper and a pair of portals. A ball in the water is a splash: one penalty stroke and back to the last dry spot (the bridge counts as dry). Streaks, holes in one and the best round are kept; the scorecard at the end shows per hole per player |
 
@@ -137,20 +138,87 @@ background instead of sitting in a black rectangle.
 * **Language.** The games follow the desktop language like the rest of the UI:
   `game-open` adds `?lang=nl-NL` (or whatever the session is) to the page and the
   game picks it up, falling back to `navigator.language`. English is the default.
-* **Tiles.** The row comes from `config/tiles.json`:
+* **The row** is not a hand-written list: it shows **every application on the
+  box whose desktop entry has `Game` in its `Categories`** — the three included
+  games, your Steam library, Flatpak games, RetroArch, whatever is installed. A
+  new game therefore appears by itself; install it and it is in the row. Games
+  you never play can be hidden one by one in the settings app, and
+  `config/tiles.json` keeps that list:
 
 ```json
 "games": [
   { "name": "Pinball",   "icon": "game-pinball",  "desktop": "Game-Pinball.desktop" },
   { "name": "Snake",     "icon": "game-snake",    "desktop": "Game-Snake.desktop" },
   { "name": "Mini golf", "icon": "game-minigolf", "desktop": "Game-Minigolf.desktop" }
-]
+],
+"hidden": [ "Game-Snake.desktop" ]
 ```
+
+  The `games` list is what the settings app and `cbs-json` use to name the three
+  bundled games; the row itself follows `Categories=Game`.
 
 Adding your own game is the same as adding a web app: drop
 `pwa/games/mygame.html` and `desktop-files/Game-Mygame.desktop.in` with
-`Exec=@BIN@/game-open mygame`, add an icon in `icons/`, run
-`./install.sh --update` and add the tile to `config/tiles.json`.
+`Exec=@BIN@/game-open mygame` and `Categories=Game;`, add an icon in
+`icons/`, run `./install.sh --update` and it shows up in the row.
+
+## Settings app
+
+![The settings app](docs/screenshots/15-settings-en.jpg)
+
+`CleanBigscreen settings` sits in its own row on the home screen (between
+*Free streaming* and *Games*) and in the Applications row. It is a full-screen
+page made for a couch, not a desktop dialog: everything is driven by the arrow
+keys and Enter, no mouse needed, and the tiles are the real application icons at
+TV size.
+
+| Key | Action |
+|---|---|
+| `←` `→` | move between tiles (or between rows in the add overlay) |
+| `↑` `↓` | move a tile up/down in the row |
+| `Enter` / `Space` | show or hide a game in the Games row |
+| `Delete` / `Backspace` | remove the selected tile from the row |
+| `A` or `+` | add an application to the row (searchable list of everything installed) |
+| `Tab` | next row (*Local streaming* → *Free streaming* → *Games*) |
+| `R` | restart the home screen (also a button top right) |
+| `Esc` | save and close |
+
+What it changes:
+
+* **Local streaming / Free streaming** — add and remove tiles (reorder with
+  `↑`/`↓`). Written to `config/tiles.json`.
+* **Games** — the row is built from the installed applications, so tiles cannot
+  be added by hand; instead every game can be **hidden** (unchecked) without
+  uninstalling it. The hidden list also lives in `config/tiles.json`.
+* **Restart home screen** — `systemctl --user restart plasma-plasmashell`, so a
+  change is visible immediately instead of after a reboot.
+
+Every save writes a timestamped backup next to the file
+(`tiles.json.bak-cbs-<date>`), so a wrong click never costs you your setup.
+Nothing listens on the network: `cbs-settings` starts a small Python server on
+**127.0.0.1** with a random port and a random token in the URL path
+(`http://127.0.0.1:<port>/t/<token>/`), opens Chromium on that one URL and kills
+the server when the window closes. The page only exists while you are in it.
+
+The app appears in the CleanBigscreen row because of
+`config/tiles.json` → `system`, so you can move or remove that tile like any
+other:
+
+```json
+"system": [
+  { "name": "Settings", "icon": "preferences-system", "desktop": "CleanBigscreen-Settings.desktop" }
+]
+```
+
+* **Nothing to install by hand.** `install.sh` symlinks `cbs-settings` and
+  `cbs-settings-serve` into `~/.local/bin`, renders
+  `CleanBigscreen-Settings.desktop` and serves `pwa/settings/index.html`
+  straight from the checkout (the same file `git pull` updates).
+  `cbs-settings` is also a normal command, so you can start it from a terminal.
+
+| | |
+|---|---|
+| ![Games row with hidden games](docs/screenshots/16-settings-games-en.jpg) | ![Adding an app](docs/screenshots/17-settings-add-en.jpg) |
 
 ## Install
 
@@ -210,7 +278,9 @@ puts them back.
 ```
 ~/.local/share/cleanbigscreen/         checkout (+ generated/, app icons)
 ~/.local/share/cleanbigscreen/pwa/games/   the three HTML5 games
-~/.local/bin/{webapp-open,radio-open,game-open,cbs-json,verderkijken-json,nieuw-json,…}
+~/.local/share/cleanbigscreen/pwa/settings/ the settings page
+~/.local/bin/{webapp-open,radio-open,game-open,cbs-settings,cbs-settings-serve,
+              cbs-json,verderkijken-json,nieuw-json,…}
 ~/.config/cleanbigscreen/              → config/ from the repo
 ~/.local/share/plasma/plasmoids/org.kde.bigscreen.homescreen
 ~/.local/share/plasma/plasmoids/org.cleanbigscreen.verderkijken
@@ -227,7 +297,7 @@ Everything region-specific lives in JSON, not in QML:
 |---|---|
 | `config/channels.json` | live tv channels: `name`, `sub`, `color`, `url` |
 | `config/radio.json` | radio stations: `id`, `name`, `sub`, `color`, `stream` |
-| `config/tiles.json` | tiles per row (`local`, `streaming`, `games`): `name`, `icon`, `desktop` |
+| `config/tiles.json` | tiles per row (`local`, `streaming`, `system`, `games`): `name`, `icon`, `desktop`, plus `hidden` (games switched off in the settings app). Easiest to edit in the [settings app](#settings-app) |
 | `config/settings.json` | priorities, limits, refresh interval, extra Chromium flags |
 
 Adding a channel is one line:

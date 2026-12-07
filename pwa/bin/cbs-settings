@@ -1,0 +1,73 @@
+#!/bin/bash
+# cbs-settings — de grafische instellingen van CleanBigscreen, op tv-formaat.
+#
+# Start een piepklein lokaal servertje (cbs-settings-serve) dat tiles.json leest
+# en schrijft, en opent de instellingenpagina in kiosk-Chromium. Met de
+# afstandsbediening kun je daarna rijen aanvullen of leegmaken; met "Restart
+# home screen" is het resultaat meteen te zien.
+#
+# Gebruik:  cbs-settings
+#
+# SPDX-License-Identifier: MIT
+set -u
+
+. "$(dirname "$(readlink -f "$0")")/chromium-lib.sh"
+CHROME="$(cbs_chromium_binary || true)"
+[ -n "$CHROME" ] || { echo "cbs-settings: geen Chromium gevonden" >&2; exit 3; }
+
+ROOT="$(cbs_root)"
+UI="$ROOT/pwa/settings/index.html"
+SERVER="$ROOT/pwa/bin/cbs-settings-serve"
+[ -f "$UI" ] || { echo "cbs-settings: $UI bestaat niet" >&2; exit 2; }
+[ -f "$SERVER" ] || { echo "cbs-settings: $SERVER bestaat niet" >&2; exit 2; }
+
+# Ook als dit buiten de grafische sessie start (ssh, autostart).
+if [ -z "${XDG_RUNTIME_DIR:-}" ] && [ -d "/run/user/$(id -u)" ]; then
+    export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+fi
+if [ -z "${WAYLAND_DISPLAY:-}" ] && [ -S "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/wayland-0" ]; then
+    export WAYLAND_DISPLAY="wayland-0"
+fi
+
+STATE="$(mktemp -t cbs-settings.XXXXXX)"
+rm -f "$STATE"
+trap 'rm -f "$STATE"; [ -n "${SRV_PID:-}" ] && kill "$SRV_PID" 2>/dev/null' EXIT
+
+python3 "$SERVER" --state "$STATE" --quiet &
+SRV_PID=$!
+
+# op de poort wachten (het bestand verschijnt zodra de server luistert)
+for _ in $(seq 1 60); do
+    [ -s "$STATE" ] && break
+    kill -0 "$SRV_PID" 2>/dev/null || { echo "cbs-settings: server startte niet" >&2; exit 4; }
+    sleep 0.1
+done
+[ -s "$STATE" ] || { echo "cbs-settings: geen poort van de server" >&2; exit 4; }
+read -r PORT TOKEN < "$STATE"
+URL="http://127.0.0.1:$PORT/t/$TOKEN/"
+
+# Instellingen zijn een tv-app: andere apps gaan dicht (radio mag blijven).
+"$HOME/.local/bin/tvapp-close-others" >/dev/null 2>&1 || true
+
+PROFILE="$HOME/.local/share/webapps/games"
+cbs_chromium_disable_translate "$PROFILE" 2>/dev/null || true
+
+ARCH_FLAGS="$(cbs_chromium_arch_flags) $(cbs_chromium_extra_flags)"
+UI_FLAGS="$(cbs_chromium_ui_flags)"
+
+"$CHROME" \
+    --user-data-dir="$PROFILE" \
+    --profile-directory=Default \
+    --no-first-run --no-default-browser-check \
+    --password-store=basic \
+    --ozone-platform=wayland \
+    --start-fullscreen \
+    $ARCH_FLAGS \
+    $UI_FLAGS \
+    --class=webapp-settings --name=webapp-settings \
+    --app="$URL"
+STATUS=$?
+
+kill "$SRV_PID" 2>/dev/null || true
+wait "$SRV_PID" 2>/dev/null || true
+exit $STATUS

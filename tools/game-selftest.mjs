@@ -136,8 +136,9 @@ function check(label, cond, extra) {
   const s = api.state;
 
   api.newGame();
-  api.launch(1);
-  check("bal alive met volle plunger", s.ball.alive && s.ball.vy < -1600, `${s.ball.vy}`);
+  check("bal wacht op de automaat", !s.ball.alive && s.ready > 0, `ready=${s.ready.toFixed(2)}`);
+  for (let i = 0; i < 90; i++) api.update(1 / 60);
+  check("kast schiet zelf af", s.ball.alive && s.ball.y < 800, `y=${s.ball.y.toFixed(0)} vy=${s.ball.vy.toFixed(0)}`);
   let minY = 1e9, score0 = s.score;
   for (let i = 0; i < 60 * 12; i++) {
     api.update(1 / 60);
@@ -147,6 +148,10 @@ function check(label, cond, extra) {
   check("geen NaN in de bal", Number.isFinite(s.ball.x) && Number.isFinite(s.ball.y));
   check("punten gescoord of bal verloren", s.score > score0 || s.balls < 3, `score=${s.score} balls=${s.balls}`);
 
+  // de gesimuleerde bal heeft onderweg zelf al bumpers geraakt, dus begin
+  // met een schone multiplier in plaats van te hopen dat hij nog op x1 staat
+  s.mult = 1;
+  s.hits = 0;
   const before = s.score;
   api.bumpCombo(); api.bumpCombo(); api.bumpCombo();
   check("multiplier na 3 hits = x2", s.mult === 2, `mult=${s.mult}`);

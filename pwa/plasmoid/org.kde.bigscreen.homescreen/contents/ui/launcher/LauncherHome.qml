@@ -57,6 +57,12 @@ FocusScope {
 
     Component.onCompleted: activateAppView()
 
+    property var hiddenIds: []
+
+    function hiddenApps(storageId) {
+        return hiddenIds.indexOf(storageId) !== -1
+    }
+
     // Lokale streaming: de Vlaamse en Belgische apps. appId is de storageId
     // van het .desktop-bestand (zo lanceert de tegel via dezelfde app-lijst als
     // de Favorieten). VRT MAX, VTM GO en Play zijn PWA's, WTV en Auvio webapps
@@ -88,6 +94,8 @@ FocusScope {
                 root.fillTileModel(localModel, cfg.local)
                 root.fillTileModel(streamingModel, cfg.streaming)
                 root.fillTileModel(gamesModel, cfg.games)
+                root.fillTileModel(systemModel, cfg.system)
+                if (cfg.hidden) root.hiddenIds = cfg.hidden.map(String)
             } catch (e) {
                 console.warn("LauncherHome: tiles.json onleesbaar:", e)
             }
@@ -126,6 +134,13 @@ FocusScope {
     // De drie meegeleverde spellen (pwa/games, kiosk-Chromium via game-open).
     // Ze zijn bewust klein en toetsenbord/airmouse-vriendelijk: flippers met
     // twee pijltjes, snake met de pijltjes, minigolf met de airmouse.
+    // Instellingen: één tegel die de grafische instellingen-app opent. Zo is
+    // de home screen ook zonder toetsenbord aan te passen.
+    ListModel {
+        id: systemModel
+        ListElement { name: "Settings"; iconName: "preferences-system"; appId: "CleanBigscreen-Settings.desktop" }
+    }
+
     ListModel {
         id: gamesModel
         ListElement { name: "Pinball"; iconName: "game-pinball"; appId: "Game-Pinball.desktop" }
@@ -288,23 +303,22 @@ FocusScope {
             }
 
             navigationUp: localView
-            navigationDown: cbsGamesView
+            navigationDown: systemView
         }
 
-        // ---- sectie "Games": de eigen spellen uit pwa/games. Zelfde tegel- en
-        // focusgedrag; game-open start ze in een eigen Chromium-profiel.
+        // ---- sectie "CleanBigscreen": onze eigen instellingen-app.
         DelegateListView {
-            id: cbsGamesView
-            property var currentViewUpwards: visible ? cbsGamesView : streamingView.currentViewUpwards
-            property var currentViewDownwards: visible ? cbsGamesView : recentView.currentViewDownwards
+            id: systemView
+            property var currentViewUpwards: visible ? systemView : streamingView.currentViewUpwards
+            property var currentViewDownwards: visible ? systemView : cbsGamesView.currentViewDownwards
 
-            title: i18nd("cleanbigscreen", "Games")
+            title: i18nd("cleanbigscreen", "CleanBigscreen")
             visible: count > 0
             currentIndex: 0
             onActiveFocusChanged: if (activeFocus)
-                launcherHomeColumn.currentSection = cbsGamesView
+                launcherHomeColumn.currentSection = systemView
 
-            model: gamesModel
+            model: systemModel
 
             delegate: Delegates.StreamingDelegate {
                 text: model.name || ""
@@ -313,6 +327,44 @@ FocusScope {
             }
 
             navigationUp: streamingView
+            navigationDown: cbsGamesView
+        }
+
+        // ---- sectie "Games": alles wat zichzelf als spel aandient. Dat zijn
+        // onze eigen drie (pwa/games, via game-open) én spellen die de
+        // gebruiker zelf installeert, zoals Steam met zijn bibliotheek. Vroeger
+        // kwam deze rij uit tiles.json, waardoor Steam-games verdwenen.
+        DelegateListView {
+            id: cbsGamesView
+            property var currentViewUpwards: visible ? cbsGamesView : systemView.currentViewUpwards
+            property var currentViewDownwards: visible ? cbsGamesView : recentView.currentViewDownwards
+
+            title: i18nd("cleanbigscreen", "Games")
+            visible: count > 0
+            currentIndex: 0
+            onActiveFocusChanged: if (activeFocus)
+                launcherHomeColumn.currentSection = cbsGamesView
+
+            model: KItemModels.KSortFilterProxyModel {
+                sourceModel: Plasmoid.applicationListModel
+                filterRowCallback: function (sourceRow, sourceParent) {
+                    const sourceIndex = sourceModel.index(sourceRow, 0, sourceParent);
+                    const storageId = String(sourceModel.data(sourceIndex,
+                        ApplicationListModel.ApplicationStorageIdRole) || "");
+                    if (Plasmoid.applicationListModel.isApplicationBlocklisted(storageId)) return false;
+                    const cats = String(sourceModel.data(sourceIndex,
+                        ApplicationListModel.ApplicationCategoriesRole) || "");
+                    if (cats.indexOf("Game") === -1) return false;
+                    // verborgen via de instellingen-app (cbs-settings)
+                    return !root.hiddenApps(storageId);
+                }
+            }
+
+            delegate: Delegates.AppDelegate {
+                property var modelData: typeof model !== "undefined" ? model : null
+            }
+
+            navigationUp: systemView
             navigationDown: recentView.currentViewDownwards
         }
 
@@ -374,9 +426,7 @@ FocusScope {
             property var currentViewUpwards: visible ? appsView : recentView.currentViewUpwards
             property var currentViewDownwards: visible ? appsView : null
 
-            // Alles, ook applicaties met Categories=Game, behalve onze eigen drie:
-            // die staan in cbsGamesView hierboven. De overige games (Steam, …)
-            // horen hier — anders zou de home screen twee rijen "Spellen" hebben.
+            // Alles behalve spellen: die staan in de rij "Games" hierboven.
             title: i18n("Applications")
             visible: count > 0
             enabled: count > 0
@@ -386,9 +436,10 @@ FocusScope {
                     const sourceIndex = sourceModel.index(source_row, 0, source_parent);
                     const storageId = String(sourceModel.data(sourceIndex,
                         ApplicationListModel.ApplicationStorageIdRole) || "");
-                    return storageId !== "Game-Pinball.desktop"
-                        && storageId !== "Game-Snake.desktop"
-                        && storageId !== "Game-Minigolf.desktop";
+                    if (Plasmoid.applicationListModel.isApplicationBlocklisted(storageId)) return false;
+                    const cats = String(sourceModel.data(sourceIndex,
+                        ApplicationListModel.ApplicationCategoriesRole) || "");
+                    return cats.indexOf("Game") === -1;
                 }
             }
 

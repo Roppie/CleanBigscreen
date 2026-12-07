@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=CleanBigscreen settings
+Name[nl]=CleanBigscreen-instellingen
+Comment=CleanBigscreen — add or remove tiles on the home screen, with the remote
+Comment[nl]=CleanBigscreen — tegels toevoegen of verwijderen op het startscherm, met de afstandsbediening
+Exec=@BIN@/cbs-settings
+Icon=preferences-system
+StartupWMClass=webapp-settings
+Terminal=false
+Categories=Settings;DesktopSettings;

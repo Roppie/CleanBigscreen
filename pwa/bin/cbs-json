@@ -81,7 +81,10 @@ def main():
         data = {
             "local": clean(tiles.get("local", []), ("name", "desktop")),
             "streaming": clean(tiles.get("streaming", []), ("name", "desktop")),
+            "system": clean(tiles.get("system", []), ("name", "desktop")),
             "games": clean(tiles.get("games", []), ("name", "desktop")),
+            # apps die de instellingen-app verborgen heeft (vooral spellen)
+            "hidden": [str(x) for x in tiles.get("hidden", []) if str(x).strip()],
         }
     elif what == "settings":
         data = load("settings", {}, dict)

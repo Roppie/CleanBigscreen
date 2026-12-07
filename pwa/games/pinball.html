@@ -57,7 +57,7 @@ if (BG) {
 
 document.getElementById("hint").innerHTML =
   `<kbd>←</kbd> <kbd>→</kbd> ` + T("flippers", "flippers") +
-  ` · <kbd>Enter</kbd> ` + T("launch", "lanceren") +
+  ` · <kbd>Enter</kbd> ` + T("next ball", "volgende bal") +
   ` · <kbd>N</kbd> ` + T("new game", "nieuw spel") +
   ` · <kbd>M</kbd> ` + T("music", "muziek");
 
@@ -308,15 +308,18 @@ const state = {
   mult: 1, hits: 0, comboLeft: 0,
   extraGiven: false, flash: 0, shake: 0, t: 0,
   trail: [], pops: [], still: 0, bump: 0,
-  charge: 0, charging: false, saver: 0, laneGrace: 0, saved: 0,
+  ready: 0, saver: 0, laneGrace: 0, saved: 0,
   spin: 0, spinT: 0, rank: 0, laneCool: 0,
 };
 
 function resetBall() {
-  state.ball = { x: LANE.cx, y: 790, vx: 0, vy: 0, alive: false };
+  state.ball = { x: LANE.cx, y: 830, vx: 0, vy: 0, alive: false };
   state.trail = [];
   state.still = 0;
-  say(T("Hold Enter to charge", "Houd Enter vast om te laden"));
+  // Geen plunger meer: de kast schiet de bal zelf weg. Enter slaat het
+  // wachten over.
+  state.ready = 1.1;
+  say(T("Next ball…", "Volgende bal…"));
 }
 
 function say(text) {
@@ -324,23 +327,23 @@ function say(text) {
   state.messageT = 2.2;
 }
 
-// power 0 = zacht duwtje, 1 = volle plunger. Zelfs de zachtste schoot komt
-// tot halverwege de tafel: anders verlies je meteen een bal aan de drain.
-function launch(power) {
-  if (state.ball.alive) return;
-  const p = Math.max(0.22, Math.min(1, power || 0));
-  state.ball.alive = true;
-  state.ball.x = LANE.cx;
-  state.ball.y = 790;
-  state.ball.vx = (Math.random() - 0.5) * (60 + p * 90);
-  state.ball.vy = -(1250 + p * 750);
-  state.charge = 0;
-  state.charging = false;
+// Automatische aftrap: de kast duwt de bal zelf de goot in, met net genoeg
+// kracht om via de bocht bovenin het speelveld te bereiken. Er valt niets meer
+// te richten of te laden — het spel begint gewoon.
+function launch() {
+  const b = state.ball;
+  if (b.alive) return;
+  b.alive = true;
+  b.x = LANE.cx;
+  b.y = 830;
+  b.vx = (Math.random() - 0.5) * 70;
+  b.vy = -(1420 + Math.random() * 180);
+  state.ready = 0;
   state.message = "";
   state.messageT = 0;
-  state.saver = 6;                       // eerste 6 s: balverlies wordt gered
-  state.laneGrace = 0.8;                 // tijd om de goot te verlaten
-  SFX.launch(p);
+  state.saver = 5;                       // eerste 5 s: balverlies wordt gered
+  state.laneGrace = 0.9;                 // tijd om de goot te verlaten
+  SFX.launch(0.9);
 }
 
 // Tempo van de tafel: 0,62× bij de eerste bal en langzaam naar 1,10× als de
@@ -622,17 +625,19 @@ function update(dt) {
     f.omega = (f.cur - before) / Math.max(dt, 1e-4);
   }
 
-  if (state.charging && !state.ball.alive) {
-    state.charge = Math.min(1, state.charge + dt / 1.1);
-  }
-
   if (state.comboLeft > 0) {
     state.comboLeft -= dt;
     if (state.comboLeft <= 0) { state.mult = 1; state.hits = 0; }
   }
 
   const b = state.ball;
-  if (!b.alive) return;
+  if (!b.alive) {
+    if (state.balls > 0) {
+      state.ready = Math.max(0, state.ready - dt);
+      if (state.ready <= 0) launch();
+    }
+    return;
+  }
 
   // substappen: bij 2 600 px/s zou de bal anders door een bumper springen.
   // Het tempo rekt de beweging op: de banen blijven gelijk, alles gaat alleen
@@ -670,7 +675,7 @@ function update(dt) {
     if (state.saver > 0) {
       state.saver = 0;
       resetBall();
-      say(T("Ball saved — charge again", "Bal gered — opnieuw laden"));
+      say(T("Ball saved!", "Bal gered!"));
       SFX.sling();
       return;
     }
@@ -1362,23 +1367,21 @@ function drawBall() {
   }
 }
 
-// --------------------------------------------------------- plunger ----
-// Zoals in Space Cadet: de veer onder de bal comprimeert terwijl je Enter
-// vasthoudt en het balkje rechts zakt mee; loslaten schiet de bal weg.
+// ------------------------------------------------------------- goot ----
+// De goot is nu een echte retourbaan: de kast schiet de bal er zelf in en een
+// bal die er later weer in rolt is verloren. Geen veer, geen knop.
 function drawPlunger() {
-  const b = state.ball;
+  const b = { x: LANE.cx };             // de veer zit vast in de goot, niet aan de bal
   const base = 872;
   const top = 806;
-  const room = base - top;
-  const comp = state.charge * 26;
   const coils = 6;
-  const gap = (room - comp) / coils;
+  const gap = (base - 3 - top) / coils;
 
-  // goot waarin de bal ligt
+  // goot waarin de bal begint: een dichte retourbaan langs de rechterwand
   ctx.fillStyle = "rgba(6,4,12,.85)";
-  roundRect(LANE.x + 2, top - 40, LANE.bottom - top - 2, base - top + 52, 14); ctx.fill();
+  roundRect(LANE.x + 4, LANE.top - 34, 20, base - (LANE.top - 34), 10); ctx.fill();
   ctx.strokeStyle = "rgba(255,90,160,.22)"; ctx.lineWidth = 1.5;
-  roundRect(LANE.x + 2, top - 40, LANE.bottom - top - 2, base - top + 52, 14); ctx.stroke();
+  roundRect(LANE.x + 4, LANE.top - 34, 20, base - (LANE.top - 34), 10); ctx.stroke();
 
   // voetplaat
   const pg = ctx.createLinearGradient(b.x - 28, base, b.x + 28, base);
@@ -1388,8 +1391,8 @@ function drawPlunger() {
   ctx.fillStyle = pg;
   roundRect(b.x - 28, base, 56, 11, 5); ctx.fill();
 
-  // veer
-  ctx.strokeStyle = state.charge > 0.02 ? "#ffd166" : "#b9c6e6";
+  // veer onderin de goot
+  ctx.strokeStyle = "#b9c6e6";
   ctx.lineWidth = 4;
   ctx.lineCap = "round";
   ctx.beginPath();
@@ -1399,51 +1402,29 @@ function drawPlunger() {
   }
   ctx.stroke();
 
-  // stang
-  ctx.strokeStyle = "#d6e6f7"; ctx.lineWidth = 4; ctx.lineCap = "round";
-  ctx.beginPath(); ctx.moveTo(b.x, base - 3); ctx.lineTo(b.x, top + comp - 6); ctx.stroke();
-
-  // knop bovenop de stang
-  ctx.fillStyle = "#ff4d8d";
-  ctx.beginPath(); ctx.arc(b.x, top + comp - 8, 7, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = "rgba(255,255,255,.6)"; ctx.lineWidth = 1.5; ctx.stroke();
 }
 
 function drawPlungerGauge() {
+  // De krachtmeter is weg: de kast schiet zelf. In plaats daarvan een klein
+  // lampje dat zegt dat de volgende bal onderweg is.
   const x = LANE.x;
   const y0 = 440, h = 260;
-  const active = !state.ball.alive || state.charge > 0;
+  const active = !state.ball.alive && state.balls > 0;
+  const pulse = 0.5 + 0.5 * Math.sin(state.t * 5);
 
   ctx.save();
-  ctx.globalAlpha = active ? 1 : 0.45;
-
   ctx.fillStyle = "rgba(10,6,20,.88)";
   roundRect(x - 14, y0 - 16, 28, h + 32, 12); ctx.fill();
-  ctx.strokeStyle = "rgba(255,90,160,.30)"; ctx.lineWidth = 1.5;
+  ctx.strokeStyle = active ? `rgba(255,209,102,${0.35 + pulse * 0.4})` : "rgba(255,90,160,.22)";
+  ctx.lineWidth = 1.5;
   roundRect(x - 14, y0 - 16, 28, h + 32, 12); ctx.stroke();
 
-  // schaalstreepjes
-  ctx.strokeStyle = "rgba(255,255,255,.20)"; ctx.lineWidth = 1.5;
-  for (let i = 0; i <= 10; i++) {
-    const y = y0 + (h * i) / 10;
-    ctx.beginPath(); ctx.moveTo(x + 7, y); ctx.lineTo(x + (i % 5 === 0 ? 13 : 10), y); ctx.stroke();
+  ctx.fillStyle = active ? `rgba(255,209,102,${0.45 + pulse * 0.45})` : "rgba(120,240,255,.35)";
+  for (let i = 0; i < 5; i++) {
+    ctx.beginPath();
+    ctx.arc(x, y0 + 30 + i * 50, 4, 0, Math.PI * 2);
+    ctx.fill();
   }
-
-  ctx.fillStyle = "rgba(255,255,255,.10)";
-  roundRect(x - 5, y0, 10, h, 5); ctx.fill();
-
-  if (state.charge > 0.002) {
-    const g = ctx.createLinearGradient(0, y0 + h, 0, y0);
-    g.addColorStop(0, "#7dffb3");
-    g.addColorStop(0.55, "#ffd166");
-    g.addColorStop(1, "#ff5f6d");
-    ctx.fillStyle = g;
-    roundRect(x - 5, y0 + h - h * state.charge, 10, h * state.charge, 5); ctx.fill();
-  }
-
-  const y = y0 + h - h * state.charge;
-  ctx.strokeStyle = "rgba(255,255,255,.85)"; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.moveTo(x - 13, y); ctx.lineTo(x + 13, y); ctx.stroke();
   ctx.restore();
 }
 
@@ -1587,14 +1568,14 @@ function drawPanel() {
     ctx.fillText(T("GAME OVER", "AFGELOPEN"), PANEL.x + PANEL.w / 2, by + 38);
     ctx.fillStyle = "#9fd8ff"; ctx.font = "600 16px system-ui";
     ctx.fillText(T("Enter = new game", "Enter = nieuw spel"), PANEL.x + PANEL.w / 2, by + 66);
-  } else if (state.charging) {
+  } else if (!state.ball.alive && state.balls > 0) {
     ctx.textAlign = "center";
-    ctx.fillStyle = "rgba(255,209,102,.14)";
+    ctx.fillStyle = "rgba(120,240,255,.12)";
     roundRect(PANEL.x + 14, by, PANEL.w - 28, 96, 14); ctx.fill();
-    ctx.fillStyle = "#ffd166"; ctx.font = "700 17px system-ui";
-    ctx.fillText(T("POWER", "KRACHT"), PANEL.x + PANEL.w / 2, by + 30);
-    ctx.fillStyle = "#eaf3ff"; ctx.font = "800 40px system-ui";
-    ctx.fillText(`${Math.round(state.charge * 100)}%`, PANEL.x + PANEL.w / 2, by + 74);
+    ctx.fillStyle = "#7cf3ff"; ctx.font = "700 17px system-ui";
+    ctx.fillText(T("AUTO LAUNCH", "AUTOMATISCH"), PANEL.x + PANEL.w / 2, by + 36);
+    ctx.fillStyle = "#cfe0f5"; ctx.font = "600 14px system-ui";
+    ctx.fillText(T("next ball coming up", "volgende bal komt eraan"), PANEL.x + PANEL.w / 2, by + 62);
   } else if (state.message) {
     ctx.textAlign = "center";
     ctx.fillStyle = "rgba(255,209,102,.10)";
@@ -1624,7 +1605,7 @@ function drawPanel() {
   ctx.fillStyle = "#1b3350"; ctx.font = "700 13px system-ui";
   const rows = [
     [T("flippers", "flippers"), "← →"],
-    [T("launch", "lanceren"), "Enter"],
+    [T("next ball", "volgende bal"), "Enter"],
     [T("new game", "nieuw spel"), "N"],
     [T("music", "muziek"), "M"],
   ];
@@ -1700,7 +1681,7 @@ addEventListener("keydown", (e) => {
 
   if (e.key === "Enter" || e.key === " ") {
     if (state.balls <= 0) newGame();
-    else if (!state.ball.alive) { state.charging = true; state.charge = 0; }
+    else if (!state.ball.alive) { state.ready = 0; launch(); }
   }
   if (e.key === "n" || e.key === "N") newGame();
 });
@@ -1709,18 +1690,11 @@ addEventListener("keydown", (e) => {
 addEventListener("pointerdown", () => {
   MUSIC.start();
   if (state.balls <= 0) newGame();
-  else if (!state.ball.alive) { state.charging = true; state.charge = 0; }
-});
-addEventListener("pointerup", () => {
-  if (state.charging) { state.charging = false; launch(state.charge); }
+  else if (!state.ball.alive) { state.ready = 0; launch(); }
 });
 
 addEventListener("keyup", (e) => {
   keys.delete(e.key);
-  if ((e.key === "Enter" || e.key === " ") && state.charging) {
-    state.charging = false;
-    launch(state.charge);
-  }
 });
 addEventListener("blur", () => keys.clear());
 

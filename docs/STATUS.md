@@ -1789,3 +1789,96 @@ tee and hole is dry and inside the course). A reachability search
 (`/tmp/golfreach.mjs`, 24 directions × 5 powers per position, breadth-first)
 finds every hole including the three new ones, and headless Chromium shows no JS
 errors. Screenshots 11-13 regenerated. Nothing was pushed to GitHub.
+
+## 7 December 2026 (seventh round) — Steam games back, no plunger, and a settings app
+
+### 1. The Games row had lost the Steam games
+
+When the fork replaced KDE's `Games` row with its own list, it fed that row from
+`config/tiles.json` — only the three bundled HTML5 games. Every Steam title that
+the stock plasmoid used to show was gone, which was never the intention.
+
+The row is now built the way the stock plasmoid does it, from
+`Plasmoid.applicationListModel`, with a `KSortFilterProxyModel` that keeps every
+application whose `ApplicationCategoriesRole` contains `Game` and drops the
+blocklisted ones. So the row is: Pinball, Snake, Mini golf **plus** Deponia,
+Disco Elysium, Down the Rabbit Hole, Lost in Play, Putt-Putt, Spy Fox, Broken
+Sword, … — whatever is installed, and new installs appear by themselves.
+
+The `Applications` row got the opposite filter (`cats.indexOf("Game") === -1`),
+so no game is listed twice. On top of that a `hiddenIds` array from the tiles
+config removes games the settings app switched off. `config/tiles.json` keeps a
+`games` list only as the canonical names/desktops for the three bundled games.
+
+### 2. Pinball: the plunger is gone, the table launches
+
+The charge-and-follow plunger was the most annoying thing on the table: the
+spring was drawn relative to the ball, the ball sat in a channel that ate it when
+it rolled back, and you had to hold a key before every ball.
+
+All of it is removed:
+
+* `state.charge` / `state.charging` no longer exist. `resetBall()` puts the ball
+  at `y = 830` in the lane and sets `state.ready = 1.1`; `update()` counts that
+  down and calls `launch()`, which fires the ball up the lane with
+  `vy = -(1420 … 1600)` and a small random `vx`.
+* `Enter` / `Space` / a click on the table skip the wait (`state.ready = 0`), `N`
+  still starts a new game.
+* The lane is now a plain return channel drawn as a violet trough with a fixed
+  spring at the bottom (`LANE.x + 4, LANE.top - 34, 20, …`), not a rod glued to
+  the ball. Falling back into it is still a death zone, as before.
+* The gauge column shows five pulsing lamps ("auto launch") instead of a power
+  meter, and the backglass says **AUTO LAUNCH / next ball coming up**.
+* A 5 s saver plus a 0.9 s `laneGrace` after launch, so the automatic shot can
+  never instantly cost the ball.
+
+The instruction card gained an `M — music` row. `tools/game-selftest.mjs` was
+rewritten for the new flow: "bal wacht op de automaat" (ready = 1.10) and "kast
+schiet zelf af" (after 1.5 s the ball is alive at y ≈ 504); the whole suite exits
+0 again.
+
+### 3. A settings app, built for the couch
+
+`CleanBigscreen settings` (new row between *Free streaming* and *Games*, and in
+the Applications row) is a full-screen HTML page in kiosk Chromium, driven by the
+remote:
+
+```
+pwa/bin/cbs-settings-serve   # 127.0.0.1 only, token in the path, writes tiles.json
+pwa/bin/cbs-settings         # starts the server, opens Chromium, kills it on exit
+pwa/settings/index.html      # the UI (rows, tiles, real icons, add overlay)
+desktop-files/CleanBigscreen-Settings.desktop.in
+```
+
+* **Rows as tabs**: Local streaming, Free streaming, Games. Each tab shows the
+  real icons at TV size; `←→↑↓` move, `↑↓` also reorder, `Delete` removes,
+  `A`/`+` opens a searchable list of all installed apps, `Enter` on the Games tab
+  shows/hides a game, `Tab` goes to the next row, `R` restarts the home screen,
+  `Esc` saves and closes.
+* **Server**: `cbs-settings-serve` serves the page and the icons
+  (`ROOT/icons`, `~/.local/share/icons`, flatpak exports, `/usr/share/icons`,
+  pixmaps, with a theme-glob fallback), scans the `.desktop` files for the add
+  list (~166 apps, 41 of them games on this box) and writes `tiles.json` with a
+  timestamped `.bak-cbs-<date>` next to it. Every request needs the random token
+  in the URL; nothing is reachable from outside the box.
+* **Games cannot be added by hand** (the row is installed applications), so that
+  tab toggles a `hidden` list instead — added to `cbs-json tiles` output and
+  consumed by the launcher.
+* `cbs-settings` closes other TV apps first (the radio keeps playing) and opens
+  Chromium with `--class=webapp-settings`, `--start-fullscreen`.
+
+`install.sh` needed no change: `pwa/bin/*` is symlinked wholesale and the
+`.desktop.in` glob picks up the new launcher.
+
+### 4. Tested
+
+`node tools/game-selftest.mjs` → exit 0, no FAIL; `node --check` on the games and
+the QML/journal shows no new warnings. The server was tested against a scratch
+config (`CBS_CONFIG_HOME=/tmp/cfgtest`): a save preserved the `system`/`games`
+rows, wrote `hidden: ["Game-Snake.desktop"]` and produced a backup; `/api/state`
+reported 166 apps / 41 games. Deployed to the TV with md5 verification
+(games HTML + `LauncherHome.qml` identical to the repo), `plasmashell`
+restarted, and `cbs-settings` launched for real — main view, Games view (with a
+hidden game) and the add-app overlay all render at 1280×720 (new screenshots
+15, 16 and 17). `README.md` got a Settings app section plus the corrected games
+row/plunger text. Nothing pushed yet.

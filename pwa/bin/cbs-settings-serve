@@ -1,0 +1,361 @@
+#!/usr/bin/env python3
+# cbs-settings-serve — het kleine lokale servertje achter de instellingen-app.
+#
+# De instellingen-app is gewone HTML (pwa/settings/index.html) die in kiosk-
+# Chromium draait. Een pagina mag zelf geen bestanden schrijven, dus doet dit
+# scriptje dat: het leest config/tiles.json, stuurt de lijst naar de pagina en
+# schrijft de nieuwe versie terug (met een back-up). Het luistert alleen op
+# 127.0.0.1 en alleen met een token in de URL, zodat niets van buitenaf bij de
+# configuratie kan.
+#
+# Gebruik:  cbs-settings-serve --state /tmp/cbs-settings.state
+#           -> schrijft "<poort> <token>" naar dat bestand en blijft draaien
+#
+# SPDX-License-Identifier: MIT
+import argparse
+import datetime
+import json
+import os
+import re
+import secrets
+import shutil
+import subprocess
+import sys
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+HOME = os.path.expanduser("~")
+HERE = os.path.dirname(os.path.realpath(__file__))
+ROOT = os.path.dirname(os.path.dirname(HERE))          # <repo>/pwa/bin -> <repo>
+
+APP_DIRS = [
+    os.path.join(HOME, ".local/share/applications"),
+    os.path.join(HOME, ".local/share/flatpak/exports/share/applications"),
+    "/var/lib/flatpak/exports/share/applications",
+    "/usr/local/share/applications",
+    "/usr/share/applications",
+]
+
+ICON_DIRS = [
+    os.path.join(ROOT, "icons"),
+    os.path.join(HOME, ".local/share/icons"),
+    os.path.join(HOME, ".local/share/flatpak/exports/share/icons"),
+    "/var/lib/flatpak/exports/share/icons",
+    "/usr/share/icons",
+    "/usr/share/pixmaps",
+]
+
+ICON_EXTS = (".png", ".svg", ".xpm", ".jpg")
+
+# Rijen die de app toont. "games" is speciaal: die rij komt niet uit
+# tiles.json, maar uit alle apps met Categories=…Game…, en je kunt ze hier
+# verbergen (tiles.json -> "hidden").
+ROWS = [
+    {"key": "local", "title": "Local streaming",
+     "hint": "VRT MAX, VTM GO, Play, WTV, RTBF Auvio"},
+    {"key": "streaming", "title": "Free streaming",
+     "hint": "Plex, ARTE, wedotv, NASA+ …"},
+    {"key": "games", "title": "Games",
+     "hint": "All games on this box — uncheck to hide one"},
+]
+
+
+# --------------------------------------------------------------- config -----
+def config_dir():
+    explicit = os.environ.get("CBS_CONFIG_HOME", "").strip()
+    if explicit:
+        return explicit
+    xdg = os.environ.get("XDG_CONFIG_HOME", "").strip() or os.path.join(HOME, ".config")
+    candidate = os.path.join(xdg, "cleanbigscreen")
+    if os.path.isdir(candidate):
+        return candidate
+    repo = os.path.join(ROOT, "config")
+    if os.path.isdir(repo):
+        return repo
+    return candidate
+
+
+def tiles_path():
+    return os.path.join(config_dir(), "tiles.json")
+
+
+def load_tiles():
+    try:
+        with open(tiles_path(), "r", encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, ValueError):
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    return data
+
+
+def write_tiles(data):
+    path = tiles_path()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    if os.path.exists(path):
+        shutil.copy2(path, path + ".bak-cbs-" + stamp)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as handle:
+        json.dump(data, handle, ensure_ascii=False, indent=2)
+        handle.write("\n")
+    os.replace(tmp, path)
+
+
+# ----------------------------------------------------------------- apps -----
+def parse_desktop(path):
+    """Lees net genoeg van een .desktop-bestand voor een tegel."""
+    entry = {}
+    in_main = False
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as handle:
+            for line in handle:
+                line = line.strip()
+                if line.startswith("[") and line.endswith("]"):
+                    in_main = line == "[Desktop Entry]"
+                    continue
+                if not in_main or "=" not in line or line.startswith("#"):
+                    continue
+                key, value = line.split("=", 1)
+                if key in ("Name", "Name[nl]", "Icon", "Categories", "Comment",
+                           "Comment[nl]", "NoDisplay", "Hidden", "Exec", "Type"):
+                    entry[key] = value
+    except OSError:
+        return None
+    if entry.get("Type", "Application") != "Application":
+        return None
+    if entry.get("NoDisplay", "").lower() == "true" or entry.get("Hidden", "").lower() == "true":
+        return None
+    if not entry.get("Name") or not entry.get("Exec"):
+        return None
+    return {
+        "desktop": os.path.basename(path),
+        "name": entry.get("Name[nl]") or entry["Name"],
+        "name_en": entry["Name"],
+        "comment": entry.get("Comment[nl]") or entry.get("Comment", ""),
+        "icon": entry.get("Icon", ""),
+        "categories": entry.get("Categories", ""),
+        "exec": entry["Exec"],
+    }
+
+
+def scan_apps():
+    seen = {}
+    for directory in APP_DIRS:
+        if not os.path.isdir(directory):
+            continue
+        for name in sorted(os.listdir(directory)):
+            if not name.endswith(".desktop"):
+                continue
+            if name in seen:
+                continue
+            app = parse_desktop(os.path.join(directory, name))
+            if app:
+                seen[name] = app
+    return list(seen.values())
+
+
+def find_icon(name):
+    """Zoek het icoonbestand van een app; "" als het niet bestaat."""
+    if not name:
+        return ""
+    if os.path.isabs(name) and os.path.isfile(name):
+        return name
+    stem = name
+    for ext in ICON_EXTS:
+        if stem.endswith(ext):
+            stem = stem[: -len(ext)]
+    # eerst het grootste, dan kleiner: 512, 256, 128, 96, 64, 48, 32, scalable
+    sizes = ["512x512", "256x256", "128x128", "96x96", "64x64", "48x48",
+             "32x32", "scalable"]
+    for base in ICON_DIRS:
+        if not os.path.isdir(base):
+            continue
+        for size in sizes:
+            for sub in ("apps", "pixmaps", "devices", "categories"):
+                for ext in ICON_EXTS:
+                    path = os.path.join(base, "hicolor", size, sub, stem + ext)
+                    if os.path.isfile(path):
+                        return path
+                    path = os.path.join(base, size, sub, stem + ext)
+                    if os.path.isfile(path):
+                        return path
+        for ext in ICON_EXTS:
+            path = os.path.join(base, stem + ext)
+            if os.path.isfile(path):
+                return path
+    # thema-mappen (breeze, Adwaita, …): <base>/<thema>/<map>/<size>/<naam>.png
+    import glob
+    for base in ICON_DIRS:
+        for ext in ICON_EXTS:
+            hits = glob.glob(os.path.join(base, "*", "*", "*", stem + ext))
+            if hits:
+                return sorted(hits)[-1]
+    return ""
+
+
+# ------------------------------------------------------------------ ui ------
+UI_FILE = os.path.join(ROOT, "pwa", "settings", "index.html")
+
+
+class Handler(BaseHTTPRequestHandler):
+    token = ""
+    quiet = False
+
+    def log_message(self, fmt, *args):
+        if not self.quiet:
+            sys.stderr.write("cbs-settings-serve: " + fmt % args + "\n")
+
+    # -- helpers
+    def send(self, code, body, ctype="application/json; charset=utf-8"):
+        if isinstance(body, (dict, list)):
+            body = json.dumps(body, ensure_ascii=False).encode()
+        elif isinstance(body, str):
+            body = body.encode()
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def authorized(self):
+        return ("/t/%s/" % self.token) in self.path
+
+    def read_json(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        if length <= 0 or length > 2_000_000:
+            return None
+        try:
+            return json.loads(self.rfile.read(length).decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            return None
+
+    def do_GET(self):
+        if self.path in ("/favicon.ico",):
+            self.send(204, b"", "image/x-icon")
+            return
+        if not self.authorized():
+            self.send(403, {"error": "forbidden"})
+            return
+        path = self.path.split("?")[0]
+
+        if path.endswith("/api/state"):
+            apps = scan_apps()
+            tiles = load_tiles()
+            games = [a for a in apps if "Game" in a.get("categories", "")]
+            self.send(200, {
+                "tiles": {k: tiles.get(k, []) for k in ("local", "streaming", "games")},
+                "hidden": tiles.get("hidden", []),
+                "rows": ROWS,
+                "apps": apps,
+                "games": games,
+                "config": tiles_path(),
+            })
+            return
+
+        if "/icon/" in path:
+            name = path.split("/icon/", 1)[1]
+            name = re.sub(r"[^A-Za-z0-9._@+-]", "", name)
+            icon = find_icon(name)
+            if not icon:
+                self.send(404, {"error": "no icon"})
+                return
+            ctype = "image/svg+xml" if icon.endswith(".svg") else "image/png"
+            try:
+                with open(icon, "rb") as handle:
+                    self.send(200, handle.read(), ctype)
+            except OSError:
+                self.send(404, {"error": "no icon"})
+            return
+
+        # alles onder /t/<token>/ is de pagina zelf
+        if path.rstrip("/") != ("/t/%s" % self.token):
+            self.send(404, {"error": "not found"})
+            return
+        try:
+            with open(UI_FILE, "r", encoding="utf-8") as handle:
+                self.send(200, handle.read(), "text/html; charset=utf-8")
+        except OSError:
+            self.send(500, "index.html ontbreekt")
+
+    def do_POST(self):
+        if not self.authorized() or not self.path.endswith("/api/save") and \
+                not self.path.endswith("/api/apply") and not self.path.endswith("/api/quit"):
+            self.send(403, {"error": "forbidden"})
+            return
+        path = self.path.split("?")[0]
+
+        if path.endswith("/api/save"):
+            payload = self.read_json()
+            if not isinstance(payload, dict):
+                self.send(400, {"error": "bad json"})
+                return
+            data = load_tiles()
+            for key in ("local", "streaming"):
+                rows = payload.get(key)
+                if not isinstance(rows, list):
+                    self.send(400, {"error": "%s ontbreekt" % key})
+                    return
+                clean = []
+                for row in rows:
+                    if not isinstance(row, dict):
+                        continue
+                    name = str(row.get("name", "")).strip()[:80]
+                    desktop = str(row.get("desktop", "")).strip()[:200]
+                    if not name or not desktop:
+                        continue
+                    icon = str(row.get("icon", "")).strip()[:200]
+                    clean.append({"name": name, "icon": icon, "desktop": desktop})
+                data[key] = clean
+            hidden = payload.get("hidden")
+            if isinstance(hidden, list):
+                data["hidden"] = sorted({str(x)[:200] for x in hidden if str(x).strip()})
+            elif "hidden" in payload:
+                data.pop("hidden", None)
+            write_tiles(data)
+            self.send(200, {"ok": True, "path": tiles_path()})
+            return
+
+        if path.endswith("/api/apply"):
+            # Home screen opnieuw laden zodat de wijziging meteen zichtbaar is.
+            try:
+                subprocess.Popen(["systemctl", "--user", "restart",
+                                  "plasma-plasmashell.service"],
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                self.send(200, {"ok": True})
+            except OSError as exc:
+                self.send(500, {"error": str(exc)})
+            return
+
+        if path.endswith("/api/quit"):
+            self.send(200, {"ok": True})
+            ThreadingHTTPServer.shutdown(self.server)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="lokale server voor de instellingen-app")
+    parser.add_argument("--state", help="schrijf '<poort> <token>' naar dit bestand")
+    parser.add_argument("--quiet", action="store_true")
+    parser.add_argument("--port", type=int, default=0)
+    args = parser.parse_args()
+
+    Handler.token = secrets.token_hex(10)
+    Handler.quiet = args.quiet
+    server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
+    port = server.server_address[1]
+    if args.state:
+        tmp = args.state + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as handle:
+            handle.write("%d %s\n" % (port, Handler.token))
+        os.replace(tmp, args.state)
+    print("http://127.0.0.1:%d/t/%s/" % (port, Handler.token), flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
