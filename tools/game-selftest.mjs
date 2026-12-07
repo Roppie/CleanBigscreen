@@ -171,7 +171,7 @@ function check(label, cond, extra) {
   console.log("minigolf:");
   const { api, ls } = load(path.join(GAMES, "minigolf.html"),
     ["game", "startGame", "startHole", "beginTurn", "update", "startCharge", "shoot",
-     "HOLES", "ROOM", "activePlayer", "finishRound"]);
+     "HOLES", "ROOM", "activePlayer", "finishRound", "waterAt", "ferryRect", "integrate"]);
   const g = api.game;
 
   api.startGame(1);
@@ -254,4 +254,66 @@ function check(label, cond, extra) {
   api.update(1 / 60);
   check("record opgeslagen", ls.getItem("cbs-minigolf-best") === "8",
     ls.getItem("cbs-minigolf-best"));
+
+  // ---- bruggen, water en de absurde holes ----
+  const h6 = api.HOLES[5];
+  api.startGame(1);
+  api.startHole(5);
+  check("hole 6: water en bruggen", h6.water.length > 0 && h6.bridges.length > 0,
+    `${(h6.water || []).length} water / ${(h6.bridges || []).length} bruggen`);
+  check("tee staat droog", !api.waterAt(h6, h6.tee.x, h6.tee.y));
+  check("hole staat droog", !api.waterAt(h6, h6.hole.x, h6.hole.y));
+  check("brug is droog", !api.waterAt(h6, h6.bridges[1].x + 20, h6.bridges[1].y + 20));
+  check("kanaal ernaast is nat", api.waterAt(h6, h6.water[0].x + 20, 500));
+
+  // bal in het water -> plons, strafslag, terug naar de laatste droge plek
+  g.state = "moving";
+  g.lastDry = { x: h6.tee.x, y: h6.tee.y };
+  g.ball = { x: h6.water[0].x + 20, y: 500, vx: 260, vy: 0, moving: true };
+  const strokes0 = api.activePlayer().strokes;
+  api.update(1 / 60);
+  check("plons -> strafslag", api.activePlayer().strokes === strokes0 + 1,
+    `strokes ${strokes0}->${api.activePlayer().strokes}`);
+  check("plons -> terug op de kant", g.state === "aim" && Math.abs(g.ball.x - h6.tee.x) < 3 &&
+    Math.abs(g.ball.y - h6.tee.y) < 3, `${g.state} ${g.ball.x.toFixed(0)},${g.ball.y.toFixed(0)}`);
+  check("plons -> melding", !!g.toast, g.toast && g.toast.text);
+
+  // over de brug rollen is veilig
+  g.state = "moving";
+  g.lastDry = { x: h6.bridges[1].x + 20, y: h6.bridges[1].y + 40 };
+  g.ball = { x: h6.bridges[1].x + 30, y: h6.bridges[1].y + 40, vx: 120, vy: 0, moving: true };
+  const strokes1 = api.activePlayer().strokes;
+  for (let i = 0; i < 10; i++) api.update(1 / 60);
+  check("brug over is veilig", api.activePlayer().strokes === strokes1, api.activePlayer().strokes);
+
+  // portaal op hole 8: in A eruit, bij B eruit
+  const h8 = api.HOLES[7];
+  const portal = h8.obstacles.find((o) => o.type === "portal");
+  api.startHole(7);
+  g.portalCool = 0;
+  g.state = "moving";
+  g.ball = { x: portal.ax, y: portal.ay, vx: 120, vy: 0, moving: true };
+  api.integrate(g.ball, h8, 1 / 60);
+  check("portaal teleporteert", Math.abs(g.ball.x - portal.bx) < 6 &&
+    Math.abs(g.ball.y - (portal.by + portal.r + 14)) < 6,
+    `${g.ball.x.toFixed(0)},${g.ball.y.toFixed(0)}`);
+
+  // pontje vaart heen en weer en blijft over de vijver
+  const h7 = api.HOLES[6];
+  const ferry = h7.obstacles.find((o) => o.type === "ferry");
+  const r1 = api.ferryRect(ferry);
+  g.t += 1.3;
+  const r2 = api.ferryRect(ferry);
+  check("pontje beweegt", Math.abs(r1.y - r2.y) > 20, `${r1.y.toFixed(0)} -> ${r2.y.toFixed(0)}`);
+
+  // elk gaatje: tee en hole liggen droog en binnen de baan
+  let holesOk = true;
+  api.HOLES.forEach((h, i) => {
+    const R = api.ROOM;
+    for (const p of [h.tee, h.hole]) {
+      if (p.x < R.x || p.x > R.x + R.w || p.y < R.y || p.y > R.y + R.h) holesOk = false;
+    }
+    if (api.waterAt(h, h.tee.x, h.tee.y) || api.waterAt(h, h.hole.x, h.hole.y)) holesOk = false;
+  });
+  check(`${api.HOLES.length} holes: tee en hole droog en in de baan`, holesOk);
 }

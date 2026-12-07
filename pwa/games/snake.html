@@ -6,7 +6,8 @@
 <title>Snake</title>
 <!--
   CleanBigscreen snake — één bestand, geen internet nodig.
-  Besturing: pijltjes (of WASD) sturen, Enter start/opnieuw, spatie pauze.
+  Besturing: pijltjes (of WASD) sturen, Enter start/opnieuw, spatie pauze,
+  M = muziek aan/uit.
   Eten binnen 2,2 s na elkaar geeft een combo (×2 … ×5). Af en toe verschijnt
   een gouden appel: veel punten, maar hij verdwijnt na een paar seconden.
   Geluid wordt met de Web Audio API gemaakt (geen bestanden, geen internet).
@@ -54,7 +55,8 @@ if (BG) {
 document.getElementById("hint").innerHTML =
   `<kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> ` + T("steer", "sturen") +
   ` · <kbd>Enter</kbd> ` + T("restart", "opnieuw") +
-  ` · <kbd>` + T("space", "spatie") + `</kbd> ` + T("pause", "pauze");
+  ` · <kbd>` + T("space", "spatie") + `</kbd> ` + T("pause", "pauze") +
+  ` · <kbd>M</kbd> ` + T("music", "muziek");
 
 const cv = document.getElementById("c");
 const ctx = cv.getContext("2d");
@@ -67,6 +69,122 @@ const BOARD = { x: 184, y: 148, w: COLS * CELL, h: ROWS * CELL };
 const COMBO_WINDOW = 2.2;             // seconden om de combo door te trekken
 const MAX_COMBO = 5;
 const GOLD_LIFE = 8;                  // seconden dat een gouden appel blijft
+
+
+// ------------------------------------------------------------- muziek -----
+// Acht-bit achtergrondmuziek die volledig uit de Web Audio API komt: geen
+// bestanden, geen internet, dus royaltyvrij. De muziek start pas na de eerste
+// toets of klik (anders weigert de browser geluid) en staat zacht. Met M demp
+// je hem; de geluidseffecten blijven gewoon werken.
+const MUSIC = (() => {
+  let ac = null, master = null, timer = 0, noiseBuf = null;
+  let step = 0, nextT = 0, on = false, muted = false;
+  const BPM = 94, BEAT = 60 / BPM, EIG = BEAT / 2, SWING = 0.23;
+
+  function ensure() {
+    if (!ac) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      try { ac = new AC(); } catch (e) { return null; }
+      master = ac.createGain();
+      master.gain.value = 0;
+      master.connect(ac.destination);
+      noiseBuf = ac.createBuffer(1, Math.floor(ac.sampleRate * 0.3), ac.sampleRate);
+      const d = noiseBuf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    }
+    if (ac.state === "suspended") ac.resume();
+    return ac;
+  }
+
+  function tone(t, freq, dur, type, gain) {
+    if (!ac || gain <= 0) return;
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.type = type || "square";
+    o.frequency.setValueAtTime(freq, t);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(gain, t + 0.014);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(master);
+    o.start(t); o.stop(t + dur + 0.03);
+  }
+
+  function hit(t, gain, hz, dur) {
+    if (!ac || !noiseBuf || gain <= 0) return;
+    const src = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+    src.buffer = noiseBuf;
+    f.type = "highpass"; f.frequency.value = hz;
+    g.gain.setValueAtTime(gain, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(f); f.connect(g); g.connect(master);
+    src.start(t); src.stop(t + dur + 0.02);
+  }
+
+  const fq = (n) => 440 * Math.pow(2, (n - 69) / 12);
+
+  // de noten zelf: per spel anders
+  function voice(t, i, bar) {
+
+    // Loungy jazz in F: majeur-akkoorden die loom ronddraaien, een wandelende
+    // bas en af en toe een zuchtje melodie. Zachter en ronder van klank.
+    const ROOT = [41, 40, 38, 43];        // F  Em  Dm  G
+    const CH = [
+      [53, 57, 60, 64],                   // Fmaj7
+      [52, 55, 59, 62],                   // Em7
+      [50, 53, 57, 60],                   // Dm7
+      [55, 59, 62, 65],                   // G7
+    ];
+    const MEL = [
+      [0, 76, 0, 79, 0, 84, 81, 0],
+      [79, 0, 76, 0, 74, 0, 71, 0],
+      [0, 74, 77, 0, 76, 0, 74, 72],
+      [0, 71, 0, 74, 0, 77, 0, 74],
+    ];
+    // wandelende bas op de tellen
+    if (i === 0) tone(t, fq(ROOT[bar]), BEAT * 1.1, "triangle", 0.55);
+    if (i === 4) tone(t, fq(ROOT[bar] + 5 + (bar % 2) * 2), BEAT * 0.7, "triangle", 0.4);
+    // akkoord-prikjes op de swingende achtsten (de "tjik")
+    if (i === 2 || i === 6) {
+      const c = CH[bar];
+      for (let k = 0; k < 3; k++) tone(t, fq(c[(k + i + bar) % 4] + 12), 0.15, "square", 0.11);
+    }
+    // brush op elke tweede achtste
+    if (i % 2 === 1) hit(t, 0.06, 5200, 0.05);
+    // melodie
+    const n = MEL[bar][i];
+    if (n) tone(t, fq(n), EIG * 1.7, "sine", 0.26);
+
+  }
+
+  function schedule() {
+    if (!on || !ac) return;
+    const ahead = ac.currentTime + 0.24;
+    while (nextT < ahead) {
+      voice(nextT, step % 8, Math.floor(step / 8) % 4);
+      // swing: de eerste achtste is langer dan de tweede
+      nextT += EIG * (step % 2 === 0 ? 1 + SWING : 1 - SWING);
+      step++;
+    }
+  }
+
+  function start() {
+    if (!ensure() || on) return;
+    on = true;
+    step = 0;
+    nextT = ac.currentTime + 0.1;
+    master.gain.cancelScheduledValues(ac.currentTime);
+    master.gain.setTargetAtTime(muted ? 0 : 0.055, ac.currentTime, 0.5);
+    timer = setInterval(schedule, 110);
+  }
+
+  function mute() {
+    muted = !muted;
+    if (ac) master.gain.setTargetAtTime(muted ? 0 : 0.055, ac.currentTime, 0.08);
+    return muted;
+  }
+
+  return { start, mute, isMuted: () => muted };
+})();
 
 // ------------------------------------------------------------- geluid -----
 const SFX = (() => {
@@ -1059,6 +1177,8 @@ const DIRS = {
 addEventListener("keydown", (e) => {
   const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
   if (k in DIRS || [" ", "Enter"].includes(k)) e.preventDefault();
+  MUSIC.start();
+  if (k === "m") { MUSIC.mute(); return; }
 
   if (k === "Enter") {
     if (game.state !== "playing") start();

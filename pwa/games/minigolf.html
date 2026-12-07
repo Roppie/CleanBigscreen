@@ -12,10 +12,13 @@
   kracht van dat moment. Zo hoef je nooit te slepen: bij een airmouse beweegt
   de cursor immers mee terwijl je de knop vasthoudt.
   Toetsenbord: ← → draaien, Enter/spatie = laden en slaan, 1-4 = aantal
-  spelers, R = gaatje opnieuw.
+  spelers, R = gaatje opnieuw, M = muziek aan/uit.
 
   Spelers spelen om de beurt hetzelfde gaatje; wie het minst slagen nodig heeft
-  wint. Geluid wordt met de Web Audio API gemaakt (geen bestanden, geen internet).
+  wint. Onderweg: water (plons = strafslag en terug naar de kant), houten
+  bruggen, een pontje, een lopende band, een draaikolk, een bumper, portalen,
+  molens en schansen. Geluid en muziek worden met de Web Audio API gemaakt
+  (geen bestanden, geen internet).
   SPDX-License-Identifier: MIT
 -->
 <style>
@@ -63,10 +66,12 @@ const HINT_PLAY =
   T("move or ← → to aim", "bewegen of ← → = richten") +
   ` · ` + T("click to lock &amp; charge", "klik = vastzetten &amp; laden") +
   ` · ` + T("click again to shoot", "nog eens klikken = slaan") +
-  ` · <kbd>R</kbd> ` + T("replay hole", "gaatje opnieuw");
+  ` · <kbd>R</kbd> ` + T("replay hole", "gaatje opnieuw") +
+  ` · <kbd>M</kbd> ` + T("music", "muziek");
 const HINT_SETUP =
   T("← → choose players · Enter starts · or click a number",
-    "← → spelers kiezen · Enter start · of klik een getal");
+    "← → spelers kiezen · Enter start · of klik een getal") +
+  ` · <kbd>M</kbd> ` + T("music", "muziek");
 function setHint(mode) { hintEl.innerHTML = mode === "setup" ? HINT_SETUP : HINT_PLAY; }
 setHint("setup");
 
@@ -87,6 +92,122 @@ const COLORS = [
   { main: "#ffd166", rgb: "255,209,102" },
   { main: "#7ec8ff", rgb: "126,200,255" },
 ];
+
+
+// ------------------------------------------------------------- muziek -----
+// Acht-bit achtergrondmuziek die volledig uit de Web Audio API komt: geen
+// bestanden, geen internet, dus royaltyvrij. De muziek start pas na de eerste
+// toets of klik (anders weigert de browser geluid) en staat zacht. Met M demp
+// je hem; de geluidseffecten blijven gewoon werken.
+const MUSIC = (() => {
+  let ac = null, master = null, timer = 0, noiseBuf = null;
+  let step = 0, nextT = 0, on = false, muted = false;
+  const BPM = 88, BEAT = 60 / BPM, EIG = BEAT / 2, SWING = 0.24;
+
+  function ensure() {
+    if (!ac) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      try { ac = new AC(); } catch (e) { return null; }
+      master = ac.createGain();
+      master.gain.value = 0;
+      master.connect(ac.destination);
+      noiseBuf = ac.createBuffer(1, Math.floor(ac.sampleRate * 0.3), ac.sampleRate);
+      const d = noiseBuf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    }
+    if (ac.state === "suspended") ac.resume();
+    return ac;
+  }
+
+  function tone(t, freq, dur, type, gain) {
+    if (!ac || gain <= 0) return;
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.type = type || "square";
+    o.frequency.setValueAtTime(freq, t);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(gain, t + 0.014);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(master);
+    o.start(t); o.stop(t + dur + 0.03);
+  }
+
+  function hit(t, gain, hz, dur) {
+    if (!ac || !noiseBuf || gain <= 0) return;
+    const src = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+    src.buffer = noiseBuf;
+    f.type = "highpass"; f.frequency.value = hz;
+    g.gain.setValueAtTime(gain, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(f); f.connect(g); g.connect(master);
+    src.start(t); src.stop(t + dur + 0.02);
+  }
+
+  const fq = (n) => 440 * Math.pow(2, (n - 69) / 12);
+
+  // de noten zelf: per spel anders
+  function voice(t, i, bar) {
+
+    // Loungy jazz in F: majeur-akkoorden die loom ronddraaien, een wandelende
+    // bas en af en toe een zuchtje melodie. Zachter en ronder van klank.
+    const ROOT = [41, 40, 38, 43];        // F  Em  Dm  G
+    const CH = [
+      [53, 57, 60, 64],                   // Fmaj7
+      [52, 55, 59, 62],                   // Em7
+      [50, 53, 57, 60],                   // Dm7
+      [55, 59, 62, 65],                   // G7
+    ];
+    const MEL = [
+      [0, 76, 0, 79, 0, 84, 81, 0],
+      [79, 0, 76, 0, 74, 0, 71, 0],
+      [0, 74, 77, 0, 76, 0, 74, 72],
+      [0, 71, 0, 74, 0, 77, 0, 74],
+    ];
+    // wandelende bas op de tellen
+    if (i === 0) tone(t, fq(ROOT[bar]), BEAT * 1.1, "triangle", 0.55);
+    if (i === 4) tone(t, fq(ROOT[bar] + 5 + (bar % 2) * 2), BEAT * 0.7, "triangle", 0.4);
+    // akkoord-prikjes op de swingende achtsten (de "tjik")
+    if (i === 2 || i === 6) {
+      const c = CH[bar];
+      for (let k = 0; k < 3; k++) tone(t, fq(c[(k + i + bar) % 4] + 12), 0.15, "square", 0.11);
+    }
+    // brush op elke tweede achtste
+    if (i % 2 === 1) hit(t, 0.06, 5200, 0.05);
+    // melodie
+    const n = MEL[bar][i];
+    if (n) tone(t, fq(n), EIG * 1.7, "sine", 0.26);
+
+  }
+
+  function schedule() {
+    if (!on || !ac) return;
+    const ahead = ac.currentTime + 0.24;
+    while (nextT < ahead) {
+      voice(nextT, step % 8, Math.floor(step / 8) % 4);
+      // swing: de eerste achtste is langer dan de tweede
+      nextT += EIG * (step % 2 === 0 ? 1 + SWING : 1 - SWING);
+      step++;
+    }
+  }
+
+  function start() {
+    if (!ensure() || on) return;
+    on = true;
+    step = 0;
+    nextT = ac.currentTime + 0.1;
+    master.gain.cancelScheduledValues(ac.currentTime);
+    master.gain.setTargetAtTime(muted ? 0 : 0.055, ac.currentTime, 0.5);
+    timer = setInterval(schedule, 110);
+  }
+
+  function mute() {
+    muted = !muted;
+    if (ac) master.gain.setTargetAtTime(muted ? 0 : 0.055, ac.currentTime, 0.08);
+    return muted;
+  }
+
+  return { start, mute, isMuted: () => muted };
+})();
 
 // ------------------------------------------------------------- geluid -----
 const SFX = (() => {
@@ -138,6 +259,13 @@ const SFX = (() => {
     tick() { tone(880, 880, 0.03, "square", 0.02); },
     turn() { tone(520, 660, 0.1, "triangle", 0.04); },
     pick() { tone(700, 980, 0.08, "square", 0.045); },
+    splash() {
+      noise(0.22, 0.07, 1400); noise(0.3, 0.04, 500);
+      tone(420, 120, 0.24, "sine", 0.05);
+    },
+    portal() { tone(300, 1400, 0.28, "triangle", 0.05); tone(900, 220, 0.3, "square", 0.02, 0.05); },
+    ferry() { tone(180, 220, 0.12, "square", 0.025); },
+    bump() { tone(520, 700, 0.07, "square", 0.045); noise(0.04, 0.03, 2200); },
   };
 })();
 
@@ -199,6 +327,58 @@ const HOLES = [
     trees: [[44, 152, 37], [1234, 260, 38], [1218, 596, 40], [48, 640, 33]],
     obstacles: [{ type: "slider", x: 900, y: 320, w: 70, h: 70, axis: "x", range: 100, speed: 1.3 }],
   },
+  // --------------------------------------------------------------- 6 -----
+  // Twee eilanden, een breed kanaal en twee smalle bruggen: mikken of
+  // plonzen. De bumper op het tweede eiland kaatst je terug het water in.
+  {
+    par: 3,
+    tee: { x: 170, y: 640 },
+    hole: { x: 1060, y: 210 },
+    blocks: [{ x: 380, y: 130, w: 56, h: 330 }, { x: 880, y: 130, w: 56, h: 200 }],
+    water: [{ x: 620, y: 152, w: 150, h: 566 }],
+    bridges: [{ x: 596, y: 176, w: 198, h: 78 }, { x: 596, y: 592, w: 198, h: 80 }],
+    sand: [{ x: 520, y: 480, rx: 80, ry: 52 }, { x: 960, y: 430, rx: 78, ry: 50 }],
+    trees: [[48, 220, 38], [1234, 190, 40], [50, 700, 34], [1226, 700, 36]],
+    obstacles: [{ type: "bumper", x: 900, y: 380, r: 34 }],
+  },
+  // --------------------------------------------------------------- 7 -----
+  // De vijver met een pontje dat op en neer vaart, een lopende band die je
+  // naar de draaikolk duwt, en een draaikolk die je terugspuugt.
+  {
+    par: 4,
+    tee: { x: 170, y: 200 },
+    hole: { x: 1080, y: 650 },
+    blocks: [{ x: 470, y: 130, w: 56, h: 240 }],
+    water: [{ x: 540, y: 420, w: 400, h: 296 }],
+    bridges: [],
+    sand: [{ x: 780, y: 250, rx: 80, ry: 50 }, { x: 300, y: 560, rx: 76, ry: 46 }],
+    trees: [[48, 156, 38], [1228, 300, 40], [1214, 716, 36], [52, 690, 34]],
+    obstacles: [
+      { type: "conveyor", x: 220, y: 250, w: 190, h: 84, angle: 0, speed: 1250 },
+      { type: "well", x: 980, y: 300, r: 112, pull: 1500 },
+      { type: "ferry", x: 690, y: 520, w: 156, h: 64, axis: "y", range: 180, speed: 0.8 },
+    ],
+  },
+  // --------------------------------------------------------------- 8 -----
+  // Het absurde einde: een draaikolk, een portaal, een molen, een lopende
+  // band, een schans en een meer met één brug. Alles tegelijk.
+  {
+    par: 5,
+    tee: { x: 150, y: 660 },
+    hole: { x: 1120, y: 170 },
+    blocks: [{ x: 900, y: 130, w: 56, h: 210 }],
+    water: [{ x: 400, y: 380, w: 400, h: 270 }],
+    bridges: [{ x: 560, y: 380, w: 96, h: 270 }],
+    sand: [{ x: 640, y: 300, rx: 70, ry: 44 }, { x: 250, y: 360, rx: 66, ry: 42 }],
+    trees: [[46, 200, 38], [1232, 480, 40], [1224, 700, 36], [50, 500, 34]],
+    obstacles: [
+      { type: "portal", ax: 330, ay: 610, bx: 980, by: 630, r: 32 },
+      { type: "bumper", x: 880, y: 300, r: 36 },
+      { type: "mill", x: 1010, y: 520, r: 46, arms: 5, speed: 1.45 },
+      { type: "conveyor", x: 170, y: 170, w: 180, h: 76, angle: 0, speed: 1150 },
+      { type: "ramp", x: 880, y: 690, w: 92, h: 60, angle: -0.3 },
+    ],
+  },
 ];
 
 const game = {
@@ -213,6 +393,8 @@ const game = {
   particles: [], rings: [], shake: 0,
   sunk: false, sunkAt: 0, result: null, holeResults: [],
   setupPick: 0,                       // gekozen aantal spelers - 1 op het startscherm
+  lastDry: null,                      // laatste droge plek: daar komt de bal terug
+  toast: null, portalCool: 0, wellCool: -9,
   best: +(localStorage.getItem("cbs-minigolf-best") || 0),
   t: 0,
 };
@@ -259,6 +441,9 @@ function beginTurn() {
   game.rings = [];
   game.power = 0;
   game.chargeT = 0;
+  game.lastDry = { x: h.tee.x, y: h.tee.y };
+  game.toast = null;
+  game.portalCool = 0;
   game.state = "aim";
   game.aim = Math.atan2(h.hole.y - h.tee.y, h.hole.x - h.tee.x);
   game.mouse = {
@@ -318,6 +503,49 @@ function sliderRect(o) {
   };
 }
 
+// De pont: een schuivend stukje brug over het water
+function ferryRect(o) {
+  const k = Math.sin(game.t * o.speed) * (o.range / 2);
+  return o.axis === "y"
+    ? { x: o.x, y: o.y + k, w: o.w, h: o.h }
+    : { x: o.x + k, y: o.y, w: o.w, h: o.h };
+}
+
+function insideRect(x, y, r) {
+  return x > r.x && x < r.x + r.w && y > r.y && y < r.y + r.h;
+}
+
+// Ligt dit punt op water? Bruggen (en het pontje) tellen als droog land.
+function waterAt(h, x, y) {
+  const wet = (h.water || []).some((w) => insideRect(x, y, w));
+  if (!wet) return false;
+  if ((h.bridges || []).some((br) => insideRect(x, y, br))) return false;
+  for (const o of h.obstacles || []) {
+    if (o.type === "ferry" && insideRect(x, y, ferryRect(o))) return false;
+  }
+  return true;
+}
+
+// Terug naar de laatste droge plek (of de tee), met of zonder strafslag.
+function respawn(h, message, penalty) {
+  const b = game.ball;
+  const safe = game.lastDry || h.tee;
+  b.x = safe.x; b.y = safe.y;
+  b.vx = 0; b.vy = 0; b.moving = false;
+  if (penalty) activePlayer().strokes += 1;
+  game.state = "aim";
+  game.toast = { text: message, t: game.t };
+}
+
+function splashOut(h) {
+  const b = game.ball;
+  spawnBurst(b.x, b.y, "130,215,255", 24, 0, -1);
+  spawnRing(b.x, b.y, "130,215,255", 48);
+  game.shake = 7;
+  SFX.splash();
+  respawn(h, T("Splash! +1 stroke", "Plons! +1 slag"), true);
+}
+
 function integrate(b, h, dt) {
   const damp = Math.pow(0.5, dt * FRICTION);
   b.vx *= damp;
@@ -359,6 +587,58 @@ function integrate(b, h, dt) {
       }
     }
   }
+  // de extra attracties: lopende band, draaikolk, bumper en portaal
+  for (const o of h.obstacles || []) {
+    if (o.type === "conveyor") {
+      if (insideRect(b.x, b.y, o)) {
+        b.vx += Math.cos(o.angle) * o.speed * dt;
+        b.vy += Math.sin(o.angle) * o.speed * dt;
+      }
+    } else if (o.type === "well") {
+      const dx = o.x - b.x, dy = o.y - b.y;
+      const d = Math.hypot(dx, dy) || 1;
+      if (d < o.r) {
+        const f = o.pull * (1 - d / o.r) * dt;
+        b.vx += (dx / d) * f;
+        b.vy += (dy / d) * f;
+        if (d < 24 && game.t - game.wellCool > 1.4) {
+          game.wellCool = game.t;
+          spawnRing(o.x, o.y, "190,130,255", 120);
+          SFX.portal();
+          respawn(h, T("The vortex spat you back", "De draaikolk spuugde je terug"), true);
+          return;
+        }
+      }
+    } else if (o.type === "bumper") {
+      const dx = b.x - o.x, dy = b.y - o.y;
+      const d = Math.hypot(dx, dy) || 1;
+      const min = o.r + BR;
+      if (d < min) {
+        const v = Math.hypot(b.vx, b.vy);
+        b.x = o.x + (dx / d) * min;
+        b.y = o.y + (dy / d) * min;
+        b.vx = (dx / d) * (v * 0.85 + 430);
+        b.vy = (dy / d) * (v * 0.85 + 430);
+        spawnRing(o.x, o.y, "255,209,102", o.r + 28);
+        SFX.bump();
+      }
+    } else if (o.type === "portal") {
+      if (game.portalCool > 0) continue;
+      const da = Math.hypot(b.x - o.ax, b.y - o.ay);
+      const db = Math.hypot(b.x - o.bx, b.y - o.by);
+      if (da < o.r) { b.x = o.bx; b.y = o.by + o.r + 14; }
+      else if (db < o.r) { b.x = o.ax; b.y = o.ay - o.r - 14; }
+      else continue;
+      game.portalCool = 0.6;
+      spawnRing(o.ax, o.ay, "170,120,255", 56);
+      spawnRing(o.bx, o.by, "170,120,255", 56);
+      SFX.portal();
+    }
+  }
+
+  // water: plons, strafslag en terug naar de kant
+  if (b.moving && waterAt(h, b.x, b.y)) { splashOut(h); return; }
+
   if (tap && Math.hypot(b.vx, b.vy) > 140) SFX.wall();
 }
 
@@ -413,6 +693,7 @@ function stepBall(dt) {
   const b = game.ball;
   const h = HOLES[game.holeIdx];
   const speed = Math.hypot(b.vx, b.vy);
+  if (b.moving && !waterAt(h, b.x, b.y)) game.lastDry = { x: b.x, y: b.y };
   const steps = Math.max(1, Math.ceil((speed * dt) / 6));
   for (let i = 0; i < steps && b.moving; i++) integrate(b, h, dt / steps);
 
@@ -489,6 +770,8 @@ function update(dt) {
     }
     return;
   }
+
+  if (game.portalCool > 0) game.portalCool = Math.max(0, game.portalCool - dt);
 
   if (game.state === "charge") {
     game.chargeT += dt;
@@ -571,6 +854,7 @@ cv.addEventListener("pointermove", (e) => {
 
 cv.addEventListener("pointerdown", (e) => {
   e.preventDefault();
+  MUSIC.start();
   const p = pos(e);
   game.mouse = p;
 
@@ -589,6 +873,8 @@ cv.addEventListener("contextmenu", (e) => e.preventDefault());
 addEventListener("keydown", (e) => {
   const k = e.key;
   if ([" ", "Enter", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(k)) e.preventDefault();
+  MUSIC.start();
+  if (k === "m" || k === "M") { MUSIC.mute(); return; }
 
   if (game.state === "setup") {
     if (k === "ArrowLeft" || k === "ArrowRight") {
@@ -904,8 +1190,10 @@ function courseFor(h) {
   if (courseArt.has(i)) return courseArt.get(i);
   const art = newCanvas(ROOM.w + PAD * 2, ROOM.h + PAD * 2);
   if (art) {
+    // paintCourse tekent met de baan op (PAD, PAD); drawField plakt het plaatje
+    // op (ROOM - PAD), dus de twee vallen precies op elkaar. Geen extra
+    // verschuiving hier: anders staat het gras 50 px naast de echte baan.
     const g = art.getContext("2d");
-    g.translate(-(ROOM.x - PAD), -(ROOM.y - PAD));
     paintCourse(g, h);
   }
   courseArt.set(i, art);
@@ -919,9 +1207,86 @@ function drawField(h) {
     return;
   }
   ctx.save();
-  ctx.translate(-(ROOM.x - PAD), -(ROOM.y - PAD));
+  ctx.translate(ROOM.x - PAD, ROOM.y - PAD);
   paintCourse(ctx, h);
   ctx.restore();
+}
+
+// Water: trage deining en een zachte glinstering. Wordt elk frame getekend
+// (het gras eronder is gecachete kunst, het water moet leven).
+function drawWater(h) {
+  ctx.save();
+  rrect(ctx, ROOM.x, ROOM.y, ROOM.w, ROOM.h, 30);
+  ctx.clip();
+  for (const w of h.water || []) {
+    ctx.save();
+    rrect(ctx, w.x, w.y, w.w, w.h, 18);
+    ctx.clip();
+    const g = ctx.createLinearGradient(w.x, w.y, w.x + w.w * 0.35, w.y + w.h);
+    g.addColorStop(0, "#1c6fa8");
+    g.addColorStop(0.45, "#12527e");
+    g.addColorStop(1, "#07264a");
+    ctx.fillStyle = g;
+    ctx.fillRect(w.x, w.y, w.w, w.h);
+
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 4; i++) {
+      const yy = w.y + 24 + (i * (w.h - 34)) / 4;
+      ctx.strokeStyle = `rgba(170,240,255,${0.10 + (i % 2) * 0.07})`;
+      ctx.beginPath();
+      for (let x = w.x - 8; x <= w.x + w.w + 8; x += 26) {
+        const y2 = yy + Math.sin(x * 0.03 + game.t * (1.1 + i * 0.2) + i) * 4.5;
+        if (x < w.x - 7) ctx.moveTo(x, y2); else ctx.lineTo(x, y2);
+      }
+      ctx.stroke();
+    }
+
+    const gl = ctx.createRadialGradient(
+      w.x + w.w * 0.3, w.y + w.h * 0.2, 4,
+      w.x + w.w * 0.3, w.y + w.h * 0.2, Math.max(w.w, w.h) * 0.65);
+    gl.addColorStop(0, "rgba(200,250,255,.20)");
+    gl.addColorStop(1, "rgba(200,250,255,0)");
+    ctx.fillStyle = gl;
+    ctx.fillRect(w.x, w.y, w.w, w.h);
+    ctx.restore();
+
+    ctx.strokeStyle = "rgba(150,240,255,.55)"; ctx.lineWidth = 2;
+    rrect(ctx, w.x, w.y, w.w, w.h, 18); ctx.stroke();
+    ctx.strokeStyle = "rgba(255,255,255,.09)"; ctx.lineWidth = 5;
+    rrect(ctx, w.x + 3, w.y + 3, w.w - 6, w.h - 6, 15); ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// Houten brug: planken, reling en een schaduw op het water.
+function bridgeArt(x, y, w, h) {
+  ctx.save();
+  ctx.fillStyle = "rgba(0,10,20,.38)";
+  rrect(ctx, x + 5, y + 7, w, h, 9); ctx.fill();
+  const g = ctx.createLinearGradient(x, y, x, y + h);
+  g.addColorStop(0, "#c08a50");
+  g.addColorStop(0.5, "#8d5c2c");
+  g.addColorStop(1, "#553318");
+  ctx.fillStyle = g;
+  rrect(ctx, x, y, w, h, 9); ctx.fill();
+
+  ctx.strokeStyle = "rgba(45,24,8,.42)"; ctx.lineWidth = 1.5;
+  if (w >= h) {
+    for (let i = x + 16; i < x + w - 6; i += 18) {
+      ctx.beginPath(); ctx.moveTo(i, y + 5); ctx.lineTo(i, y + h - 5); ctx.stroke();
+    }
+  } else {
+    for (let i = y + 16; i < y + h - 6; i += 18) {
+      ctx.beginPath(); ctx.moveTo(x + 5, i); ctx.lineTo(x + w - 5, i); ctx.stroke();
+    }
+  }
+  ctx.strokeStyle = "rgba(255,224,170,.55)"; ctx.lineWidth = 2.5;
+  rrect(ctx, x + 1.5, y + 1.5, w - 3, h - 3, 9); ctx.stroke();
+  ctx.restore();
+}
+
+function drawBridges(h) {
+  for (const b of h.bridges || []) bridgeArt(b.x, b.y, b.w, b.h);
 }
 
 function drawBlocks(h) {
@@ -1045,6 +1410,109 @@ function drawObstacles(h) {
         ctx.lineTo(bx - 2, 0); ctx.closePath(); ctx.fill();
       }
       ctx.restore();
+    } else if (o.type === "ferry") {
+      // het pontje: een brug die heen en weer vaart over de vijver
+      const r = ferryRect(o);
+      ctx.save();
+      ctx.shadowColor = "rgba(120,240,255,.55)";
+      ctx.shadowBlur = 14;
+      bridgeArt(r.x, r.y, r.w, r.h);
+      ctx.restore();
+      ctx.fillStyle = "rgba(120,240,255,.75)";
+      ctx.beginPath();
+      ctx.arc(r.x + r.w / 2, r.y + r.h / 2, 4, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (o.type === "conveyor") {
+      ctx.save();
+      ctx.fillStyle = "rgba(0,12,20,.45)";
+      rrect(ctx, o.x + 3, o.y + 5, o.w, o.h, 10); ctx.fill();
+      ctx.save();
+      rrect(ctx, o.x, o.y, o.w, o.h, 10);
+      ctx.clip();
+      const cg = ctx.createLinearGradient(o.x, o.y, o.x, o.y + o.h);
+      cg.addColorStop(0, "#26344a");
+      cg.addColorStop(1, "#111a28");
+      ctx.fillStyle = cg;
+      ctx.fillRect(o.x, o.y, o.w, o.h);
+      ctx.fillStyle = "rgba(255,209,102,.55)";
+      const off = (game.t * 240) % 40;
+      for (let x = o.x - 40 + off; x < o.x + o.w + 20; x += 40) {
+        ctx.beginPath();
+        ctx.moveTo(x, o.y + 10);
+        ctx.lineTo(x + 14, o.y + o.h / 2);
+        ctx.lineTo(x, o.y + o.h - 10);
+        ctx.lineTo(x + 5, o.y + o.h / 2);
+        ctx.closePath(); ctx.fill();
+      }
+      ctx.restore();
+      ctx.strokeStyle = "rgba(255,209,102,.6)"; ctx.lineWidth = 2;
+      rrect(ctx, o.x, o.y, o.w, o.h, 10); ctx.stroke();
+      ctx.restore();
+    } else if (o.type === "well") {
+      // draaikolk: donker hart met een draaiende spiraal eromheen
+      const pulse = 0.5 + 0.5 * Math.sin(game.t * 3);
+      ctx.save();
+      const wg = ctx.createRadialGradient(o.x, o.y, 2, o.x, o.y, o.r);
+      wg.addColorStop(0, "rgba(8,0,22,.96)");
+      wg.addColorStop(0.5, "rgba(74,36,150,.62)");
+      wg.addColorStop(1, "rgba(150,90,255,0)");
+      ctx.fillStyle = wg;
+      ctx.beginPath(); ctx.arc(o.x, o.y, o.r, 0, Math.PI * 2); ctx.fill();
+
+      ctx.strokeStyle = `rgba(200,160,255,${0.30 + pulse * 0.35})`;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      let first = true;
+      for (let a = 0; a < Math.PI * 6; a += 0.25) {
+        const rr = o.r * 0.84 * (1 - a / (Math.PI * 6.4));
+        const aa = a + game.t * 2.4;
+        const px = o.x + Math.cos(aa) * rr;
+        const py = o.y + Math.sin(aa) * rr;
+        if (first) { ctx.moveTo(px, py); first = false; } else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+      ctx.restore();
+    } else if (o.type === "bumper") {
+      const pulse = 0.5 + 0.5 * Math.sin(game.t * 5);
+      const bg = ctx.createRadialGradient(o.x - o.r * 0.3, o.y - o.r * 0.35, 2, o.x, o.y, o.r);
+      bg.addColorStop(0, "#fff0b8");
+      bg.addColorStop(0.55, "#ffb347");
+      bg.addColorStop(1, "#a94c14");
+      ctx.fillStyle = bg;
+      ctx.beginPath(); ctx.arc(o.x, o.y, o.r, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = `rgba(255,240,190,${0.40 + pulse * 0.45})`;
+      ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(o.x, o.y, o.r - 2, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = "rgba(120,50,0,.55)"; ctx.lineWidth = 2;
+      for (let i = 0; i < 4; i++) {
+        const a = (i / 4) * Math.PI * 2 + game.t * 0.6;
+        ctx.beginPath();
+        ctx.moveTo(o.x + Math.cos(a) * o.r * 0.35, o.y + Math.sin(a) * o.r * 0.35);
+        ctx.lineTo(o.x + Math.cos(a) * o.r * 0.72, o.y + Math.sin(a) * o.r * 0.72);
+        ctx.stroke();
+      }
+    } else if (o.type === "portal") {
+      // twee portalen: je valt in de ene en komt uit de andere
+      const ends = [[o.ax, o.ay, "170,120,255"], [o.bx, o.by, "120,230,255"]];
+      for (let e = 0; e < 2; e++) {
+        const [px, py, rgb] = ends[e];
+        const pg = ctx.createRadialGradient(px, py, 2, px, py, o.r);
+        pg.addColorStop(0, "rgba(6,0,18,.95)");
+        pg.addColorStop(0.7, `rgba(${rgb},.55)`);
+        pg.addColorStop(1, `rgba(${rgb},0)`);
+        ctx.fillStyle = pg;
+        ctx.beginPath(); ctx.arc(px, py, o.r, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = `rgba(${rgb},.9)`; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.arc(px, py, o.r * 0.92, 0, Math.PI * 2); ctx.stroke();
+        ctx.fillStyle = `rgba(${rgb},.85)`;
+        for (let i = 0; i < 4; i++) {
+          const a = game.t * 2.2 + (i / 4) * Math.PI * 2 + e;
+          const rr = o.r * 0.62;
+          ctx.beginPath();
+          ctx.arc(px + Math.cos(a) * rr, py + Math.sin(a) * rr, 3, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
     }
   }
 }
@@ -1542,6 +2010,8 @@ function draw() {
   }
 
   drawField(h);
+  drawWater(h);
+  drawBridges(h);
   drawBlocks(h);
   drawObstacles(h);
   drawHole(h);
@@ -1551,6 +2021,24 @@ function draw() {
   if (game.state !== "done") {
     drawPowerBar();
     drawHUD(h);
+  }
+
+  // melding bij de bal (plons, draaikolk, portaal)
+  if (game.toast && game.t - game.toast.t < 1.9) {
+    const age = game.t - game.toast.t;
+    const a = age < 1.1 ? 1 : 1 - (age - 1.1) / 0.8;
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, a);
+    ctx.font = "800 20px system-ui";
+    ctx.textAlign = "center";
+    const tw = ctx.measureText(game.toast.text).width;
+    const tx = Math.max(ROOM.x + tw / 2 + 10, Math.min(ROOM.x + ROOM.w - tw / 2 - 10, game.ball.x));
+    const ty = Math.max(ROOM.y + 34, game.ball.y - 46 - age * 18);
+    ctx.fillStyle = "rgba(8,16,30,.72)";
+    rrect(ctx, tx - tw / 2 - 14, ty - 20, tw + 28, 34, 12); ctx.fill();
+    ctx.fillStyle = "#bfeaff";
+    ctx.fillText(game.toast.text, tx, ty + 4);
+    ctx.restore();
   }
 
   // cursor

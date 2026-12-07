@@ -24,6 +24,12 @@ your country's edition.
 > your desktop is Dutch — see [Language](#language-i18n). Want your own
 > channels? See [Your own channels and tiles](#your-own-channels-and-tiles).
 
+> **New here?** This is a whole TV box, but you can try it without changing
+> anything: clone the repo, run `install.sh`, restart Plasmashell. Three steps,
+> ten minutes, and every file it touches is backed up first. Jump to
+> [Install](#install). Only want the games? They are three plain HTML files —
+> open `pwa/games/pinball.html` in any browser.
+
 ![Homescreen with the Continue watching row](docs/screenshots/01-home-en.jpg)
 
 | | |
@@ -83,12 +89,21 @@ are plain HTML5 canvas games: one file each, no network, no ads, no tracking.
 
 | Game | Controls |
 |---|---|
-| **Pinball** | `←` `→` flippers, hold `Enter`/`Space` to pull the plunger (the meter on the right sinks) and let go to launch, `N` new game. Bumpers, targets and the spinner build a multiplier (×1 … ×5); the three B-O-N lane lamps above the bumpers give a bonus when they are all lit, all four targets is a jackpot, and 5 000 points is an extra ball. The right-hand lane is a death zone: a ball that rolls back into it is lost, like the drain under the flippers |
-| **Snake** | arrows (or WASD) to steer, `Enter` start/restart, `Space` pause. The edges wrap: leave on the right and you come back on the left. Eat within 2,2 s to chain a combo (×2 … ×5), and catch the golden apple before it disappears. A wandering chicken or a bottle costs you 40 points and two segments, so steer around them |
-| **Mini golf** | 1 to 4 players, each with their own colour, taking turns on the same hole. Player select with `←` `→` + `Enter`, or click a card. Airmouse: move to aim, click to lock the aim and start the power meter, click again to shoot (there is nothing to drag). Keyboard only works too: `←` `→` aim, `Enter`/`Space` charge and shoot, `R` replays the hole. Windmills, a sliding block and a booster ramp guard the holes. Streaks, holes in one and the best round are kept; the scorecard at the end shows per hole per player |
+| **Pinball** | `←` `→` flippers, hold `Enter`/`Space` to pull the plunger (the meter on the right sinks) and let go to launch, `N` new game, `M` music. Bumpers, targets and the spinner build a multiplier (×1 … ×5); the three B-O-N lane lamps above the bumpers give a bonus when they are all lit, all four targets is a jackpot, and 5 000 points is an extra ball. The right-hand lane is a death zone: a ball that rolls back into it is lost, like the drain under the flippers. The flippers swing like real ones (fast up, slower back) and if you flick one just as the ball rolls off the tip you can still scoop it back up — "What a save!" |
+| **Snake** | arrows (or WASD) to steer, `Enter` start/restart, `Space` pause, `M` music. The edges wrap: leave on the right and you come back on the left. Eat within 2,2 s to chain a combo (×2 … ×5), and catch the golden apple before it disappears. A wandering chicken or a bottle costs you 40 points and two segments, so steer around them |
+| **Mini golf** | 1 to 4 players, each with their own colour, taking turns on the same hole. Player select with `←` `→` + `Enter`, or click a card. Airmouse: move to aim, click to lock the aim and start the power meter, click again to shoot (there is nothing to drag). Keyboard only works too: `←` `→` aim, `Enter`/`Space` charge and shoot, `R` replays the hole, `M` music. Eight holes that get stranger as you go: from a windmill and a sliding block to two islands with a canal and wooden bridges, a lake with a ferry that sails up and down, a conveyor belt that pushes you, a vortex that spits you back out, a bumper and a pair of portals. A ball in the water is a splash: one penalty stroke and back to the last dry spot (the bridge counts as dry). Streaks, holes in one and the best round are kept; the scorecard at the end shows per hole per player |
 
 All three have synthesised sound (Web Audio, no files), score popups, shot
 effects, a screen shake on a big hit, and their scores in `localStorage`.
+
+They also have **background music**, and like the sound effects it is generated
+in the browser: a small step sequencer plays an eighth-note swing pattern with
+square and triangle waves plus a noise brush, so there are no music files and no
+licence to worry about. Each game has its own arrangement — pinball is a
+driving neon cyberpunk loop in A minor, snake and mini golf get a slow loungy
+jazz vamp in F with a walking bass and soft chord stabs. It only starts after
+your first key press or click (browsers forbid sound before that), it stays
+quiet under the game sounds, and `M` turns it off.
 The look is deliberately old-arcade: pinball is built like a 3D Pinball / Space
 Cadet table (painted playfield, chrome rails, plastic bumper caps, an instruction
 card on the backglass), snake is a smooth tapered serpent on a glass board with

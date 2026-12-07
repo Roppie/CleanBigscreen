@@ -1715,3 +1715,77 @@ errors for the three games, screenshots of the windmill (hole 1), slider (hole 2
 ramp (hole 4), a long serpent with a chicken and a bottle, and the pinball panel
 with the rank ladder. Deployed to the test box and `plasmashell` restarted so
 the Recent filter is live; nothing was pushed to GitHub.
+
+## 7 December 2026 (sixth round) — natural flippers, 8-bit music, water and absurd holes
+
+### 1. Pinball: flippers that feel like flippers
+
+The flipper angle used to jump to its target in one frame, and the kick was
+computed from the tip only. Now the flipper turns with an angular speed (44 rad/s
+up, 13 rad/s back) and the speed depends on how far it still has to go, so the
+swing accelerates and settles. The collision no longer uses the tip but the
+actual contact point on the blade (`|omega| * distance from the pivot`), so a
+touch near the base is a soft nudge and a hit on the tip is a full smack.
+
+On top of that there is a "miracle save": if you flip while the ball already
+hangs below the pivot and is not yet moving up, its vertical speed is forced
+upwards (`-max(520, contactSpeed * 0.55)`) and the table says "What a save!".
+Without it there was no way to recover from a ball that had rolled onto the
+flipper; now the last split second counts. A 0.9 s cooldown stops it from firing
+on every bounce.
+
+The pace was rebalanced with a simulated player (`/tmp/pbstat3.mjs`): median
+rally 6.4 s, p25 3.3 s, so the table is playable but not an endless loop.
+
+### 2. 8-bit background music in all three games
+
+New `MUSIC` module per game: a Web Audio step sequencer with a swinging eighth
+grid, a look-ahead scheduler (0.24 s), square/triangle voices and filtered noise
+for the brush and hats. Master gain 0.055, so it sits under the sound effects.
+Nothing is downloaded — the music is generated, so it is royalty-free by
+construction. It starts on the first key press or click (autoplay policy) and
+`M` mutes it without touching the effects.
+
+Per game: pinball is a cyberpunk loop in A minor (134 BPM, pumping bass, square
+arpeggio, hard hats) and snake plus mini golf share a loungy F major vamp
+(94/88 BPM, Fmaj7 → Em7 → Dm7 → G7, walking bass, soft chord stabs, brush).
+The hint line of every game shows `M music`.
+
+### 3. Mini golf: water, bridges, ferries, portals and a vortex
+
+Three new holes (6-8) plus new physics:
+
+* **Water** (`h.water`): a ball that enters gets a splash, one penalty stroke and
+  a respawn on the last dry spot (or the tee). `lastDry` is remembered every
+  frame, so you never lose more ground than the shot that went in.
+* **Bridges** (`h.bridges`): wooden planks that count as dry land, drawn with a
+  shadow on the water.
+* **Ferry**: a bridge that sails up and down over the lake on a sine curve.
+* **Conveyor**: a belt with moving chevrons that pushes the ball along.
+* **Vortex**: pulls the ball in and spits it back to the shore (one stroke).
+* **Bumper**: pinball-style, launches the ball away with a ring.
+* **Portals**: two rings; rolling into one drops you out of the other, which makes
+  a shortcut possible on the last hole.
+* A `toast` near the ball explains what just happened ("Splash! +1 stroke").
+
+The hole order now grows: windmill, slider, ramp, slider maze, then the canal
+with two islands, the lake with the ferry and the vortex, and an absurd finale
+that combines the vortex, a portal, a windmill, a conveyor, a ramp and a lake.
+
+### 4. Cached course art was 50 px off
+
+Redrawing the course into the offscreen canvas used the same offset twice
+(`translate(-(ROOM - PAD))` while `drawField` already places the image at
+`ROOM - PAD`), so the painted grass, sand and tee markers sat ~50 px above the
+real playfield: the ball bounced off walls that were not where the grass ended.
+The translate is gone (and the fallback path translates the other way), so the
+painting now lines up with the physics.
+
+### 5. Tested
+
+`node tools/game-selftest.mjs`: 52/52 (12 new checks: bridge is dry, canal is
+wet, splash costs a stroke and respawns, portals teleport, the ferry moves, every
+tee and hole is dry and inside the course). A reachability search
+(`/tmp/golfreach.mjs`, 24 directions × 5 powers per position, breadth-first)
+finds every hole including the three new ones, and headless Chromium shows no JS
+errors. Screenshots 11-13 regenerated. Nothing was pushed to GitHub.

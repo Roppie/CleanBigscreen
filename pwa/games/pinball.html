@@ -6,11 +6,14 @@
 <title>Pinball</title>
 <!--
   CleanBigscreen pinball — één bestand, geen externe bestanden of internet.
-  Besturing: ← → flippers, Enter/Space lanceert het balletje, N = nieuw spel.
+  Besturing: ← → flippers, Enter/Space lanceert het balletje, N = nieuw spel,
+  M = muziek aan/uit. De flippers zwaaien als echte: snel omhoog, trager terug,
+  en een tik op het juiste moment kan een bal nog net van de goot redden.
 
   Score: bumpers en targets vullen een multiplier (×1 … ×5) zolang je blijft
   raken; alle vier de targets samen is JACKPOT. Bij 5 000 punten krijg je één
-  extra bal. Geluid komt uit de Web Audio API (geen samples, geen internet).
+  extra bal. Geluid én een cyberpunk-achtige 8-bit soundtrack komen uit de
+  Web Audio API (geen samples, geen internet).
   SPDX-License-Identifier: MIT
 -->
 <style>
@@ -55,7 +58,8 @@ if (BG) {
 document.getElementById("hint").innerHTML =
   `<kbd>←</kbd> <kbd>→</kbd> ` + T("flippers", "flippers") +
   ` · <kbd>Enter</kbd> ` + T("launch", "lanceren") +
-  ` · <kbd>N</kbd> ` + T("new game", "nieuw spel");
+  ` · <kbd>N</kbd> ` + T("new game", "nieuw spel") +
+  ` · <kbd>M</kbd> ` + T("music", "muziek");
 
 const cv = document.getElementById("c");
 const ctx = cv.getContext("2d");
@@ -139,6 +143,111 @@ const POSTS = [
   { x: 370, y: 600, r: 9 },
 ];
 
+
+// ------------------------------------------------------------- muziek -----
+// Acht-bit achtergrondmuziek die volledig uit de Web Audio API komt: geen
+// bestanden, geen internet, dus royaltyvrij. De muziek start pas na de eerste
+// toets of klik (anders weigert de browser geluid) en staat zacht. Met M demp
+// je hem; de geluidseffecten blijven gewoon werken.
+const MUSIC = (() => {
+  let ac = null, master = null, timer = 0, noiseBuf = null;
+  let step = 0, nextT = 0, on = false, muted = false;
+  const BPM = 134, BEAT = 60 / BPM, EIG = BEAT / 2, SWING = 0.05;
+
+  function ensure() {
+    if (!ac) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      try { ac = new AC(); } catch (e) { return null; }
+      master = ac.createGain();
+      master.gain.value = 0;
+      master.connect(ac.destination);
+      noiseBuf = ac.createBuffer(1, Math.floor(ac.sampleRate * 0.3), ac.sampleRate);
+      const d = noiseBuf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    }
+    if (ac.state === "suspended") ac.resume();
+    return ac;
+  }
+
+  function tone(t, freq, dur, type, gain) {
+    if (!ac || gain <= 0) return;
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.type = type || "square";
+    o.frequency.setValueAtTime(freq, t);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(gain, t + 0.014);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(master);
+    o.start(t); o.stop(t + dur + 0.03);
+  }
+
+  function hit(t, gain, hz, dur) {
+    if (!ac || !noiseBuf || gain <= 0) return;
+    const src = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+    src.buffer = noiseBuf;
+    f.type = "highpass"; f.frequency.value = hz;
+    g.gain.setValueAtTime(gain, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(f); f.connect(g); g.connect(master);
+    src.start(t); src.stop(t + dur + 0.02);
+  }
+
+  const fq = (n) => 440 * Math.pow(2, (n - 69) / 12);
+
+  // de noten zelf: per spel anders
+  function voice(t, i, bar) {
+
+    // Neon-cyberpunk in A-mineur: pompende achtste-bas, een arpeggio van
+    // blokgolven en een droge knipperende hi-hat. Nooit harder dan de sfx.
+    const ROOT = [45, 41, 38, 40];        // Am  F  Dm  E
+    const ARP = [
+      [81, 84, 88, 84, 81, 84, 88, 91],
+      [77, 81, 84, 81, 77, 81, 84, 86],
+      [74, 77, 81, 77, 74, 77, 81, 84],
+      [76, 80, 83, 80, 76, 80, 83, 86],
+    ];
+    // bas: achtsten, kwint erbij op de 4e tel
+    tone(t, fq(ROOT[bar] + (i === 3 ? 7 : 0) - 12), EIG * 1.7, "triangle", 0.55);
+    if (i === 0 || i === 4) tone(t, fq(ROOT[bar]), BEAT * 0.55, "square", 0.16);
+    // arpeggio-lead: elke achtste, maar de tweede helft iets zachter
+    tone(t, fq(ARP[bar][i]), EIG * 1.1, "square", i % 4 === 3 ? 0.15 : 0.24);
+    // percussie
+    if (i % 2 === 1) hit(t, 0.05, 6500, 0.025);
+    if (i === 2 || i === 6) hit(t, 0.13, 1500, 0.06);
+
+  }
+
+  function schedule() {
+    if (!on || !ac) return;
+    const ahead = ac.currentTime + 0.24;
+    while (nextT < ahead) {
+      voice(nextT, step % 8, Math.floor(step / 8) % 4);
+      // swing: de eerste achtste is langer dan de tweede
+      nextT += EIG * (step % 2 === 0 ? 1 + SWING : 1 - SWING);
+      step++;
+    }
+  }
+
+  function start() {
+    if (!ensure() || on) return;
+    on = true;
+    step = 0;
+    nextT = ac.currentTime + 0.1;
+    master.gain.cancelScheduledValues(ac.currentTime);
+    master.gain.setTargetAtTime(muted ? 0 : 0.055, ac.currentTime, 0.5);
+    timer = setInterval(schedule, 110);
+  }
+
+  function mute() {
+    muted = !muted;
+    if (ac) master.gain.setTargetAtTime(muted ? 0 : 0.055, ac.currentTime, 0.08);
+    return muted;
+  }
+
+  return { start, mute, isMuted: () => muted };
+})();
+
 // ------------------------------------------------------------- geluid -----
 const SFX = (() => {
   let ac = null;
@@ -199,7 +308,7 @@ const state = {
   mult: 1, hits: 0, comboLeft: 0,
   extraGiven: false, flash: 0, shake: 0, t: 0,
   trail: [], pops: [], still: 0, bump: 0,
-  charge: 0, charging: false, saver: 0, laneGrace: 0,
+  charge: 0, charging: false, saver: 0, laneGrace: 0, saved: 0,
   spin: 0, spinT: 0, rank: 0, laneCool: 0,
 };
 
@@ -456,17 +565,33 @@ function physics(dt) {
     const d = Math.hypot(dx, dy);
     // de flipper loopt naar de punt toe taps toe: daardoor blijft er een
     // kiertje tussen de punten waar de bal door de drain kan
-    const along = Math.min(1, Math.hypot(c.x - f.pivot.x, c.y - f.pivot.y) / f.len);
-    const thick = R + 9 - 6 * along;
+    const dist = Math.hypot(c.x - f.pivot.x, c.y - f.pivot.y);
+    const along = Math.min(1, dist / f.len);
+    // de linkerflipper draait negatief als hij omhoog klapt, de rechter positief
+    const rising = (f.up < f.rest) ? f.omega < -3 : f.omega > 3;
+    const thick = R + 9 - 6 * along + (rising ? 3 : 0);
     if (d < thick && d > 0) {
       const nx = dx / d, ny = dy / d;
       b.x += nx * (thick - d); b.y += ny * (thick - d);
-      b.vx += nx * 260;
-      b.vy += ny * 260;
-      // meeslepen met de flipper: hoe sneller hij omhoog klapt, hoe harder
-      const vtip = Math.abs(f.omega) * f.len;
-      b.vx += nx * vtip * 1.15;
-      b.vy += ny * vtip * 1.15;
+
+      // de snelheid van het ráákpunt telt, niet die van de punt: een tikje
+      // tegen de basis geeft minder dan een volle mep op de tip
+      const vpoint = Math.abs(f.omega) * Math.max(12, dist);
+      const kick = 150 + Math.min(1500, vpoint * 0.62);
+      b.vx += nx * kick;
+      b.vy += ny * kick;
+
+      // de "wonderbaarlijke redding": de flipper die omhoog klapt schept een
+      // bal die al bijna in de drain hangt er nog net uit
+      if (rising && b.y > f.pivot.y - 4 && b.vy > -320) {
+        b.vy = Math.min(b.vy, -Math.max(520, vpoint * 0.55));
+        b.vx *= 0.75;
+        if (state.saved <= 0) {
+          state.saved = 0.9;
+          say(T("What a save!", "Wat een redding!"));
+        }
+        SFX.sling();
+      }
     }
   }
 
@@ -478,6 +603,7 @@ function update(dt) {
   state.t += dt;
   state.flash = Math.max(0, state.flash - dt * 3);
   state.shake = Math.max(0, state.shake - dt * 30);
+  if (state.saved > 0) state.saved = Math.max(0, state.saved - dt);
   if (state.messageT > 0) state.messageT -= dt;
 
   for (const p of state.pops) p.life -= dt;
@@ -486,8 +612,13 @@ function update(dt) {
   for (const f of FLIPPERS) {
     const target = keys.has(f.key) ? f.up : f.rest;
     const before = f.cur;
-    const speed = 14 * dt * 1.9;
-    f.cur += Math.max(-speed, Math.min(speed, target - f.cur));
+    const gap = target - f.cur;
+    // Een echte flipper klapt snel omhoog en zakt daarna rustiger terug; hij
+    // remt ook een tikje af vlak voor de aanslag, dat leest natuurlijker.
+    const rising = Math.abs(f.up - target) < 0.001;
+    const maxV = rising ? 44 : 13;
+    const v = Math.min(maxV, 6 + Math.abs(gap) * 55);
+    f.cur += Math.sign(gap) * Math.min(Math.abs(gap), v * dt);
     f.omega = (f.cur - before) / Math.max(dt, 1e-4);
   }
 
@@ -1174,14 +1305,16 @@ function drawFlippers() {
     ctx.fill();
     ctx.strokeStyle = "rgba(6,12,20,.8)"; ctx.lineWidth = 2; ctx.stroke();
 
-    // rubberen rand aan de speelkant
-    ctx.strokeStyle = keys.has(f.key) ? "#ffd166" : "#ff5a8f";
-    ctx.lineWidth = 3.4;
+    // rubberen rand aan de speelkant, met een ronde punt
+    ctx.strokeStyle = keys.has(f.key) ? "#ffe08a" : "#ff5a8f";
+    ctx.lineWidth = 4;
     ctx.lineCap = "round";
     ctx.beginPath();
     ctx.moveTo(px + nx * w0 * 0.92, py + ny * w0 * 0.92);
     ctx.lineTo(tx + nx * w1 * 0.9, ty + ny * w1 * 0.9);
     ctx.stroke();
+    ctx.fillStyle = keys.has(f.key) ? "#ffe08a" : "#ff5a8f";
+    ctx.beginPath(); ctx.arc(tx, ty, 4.4, 0, Math.PI * 2); ctx.fill();
 
     // as
     const hub = ctx.createRadialGradient(px - 3, py - 3, 1, px, py, 9);
@@ -1493,6 +1626,7 @@ function drawPanel() {
     [T("flippers", "flippers"), "← →"],
     [T("launch", "lanceren"), "Enter"],
     [T("new game", "nieuw spel"), "N"],
+    [T("music", "muziek"), "M"],
   ];
   rows.forEach((r, i) => {
     const y = cardY + 88 + i * 20;
@@ -1558,6 +1692,8 @@ function frame(now) {
 addEventListener("keydown", (e) => {
   if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", " ", "Enter"].includes(e.key)) e.preventDefault();
   if (e.repeat) return;
+  MUSIC.start();
+  if (e.key === "m" || e.key === "M") { MUSIC.mute(); say(MUSIC.isMuted() ? T("Sound off", "Geluid uit") : T("Sound on", "Geluid aan")); return; }
   keys.add(e.key);
 
   if (e.key === "ArrowLeft" || e.key === "ArrowRight") SFX.flipper();
@@ -1568,6 +1704,17 @@ addEventListener("keydown", (e) => {
   }
   if (e.key === "n" || e.key === "N") newGame();
 });
+// Met de airmouse: klikken start de muziek en laadt de plunjer, nog eens
+// klikken lanceert. Zo werkt de tafel ook zonder toetsenbord.
+addEventListener("pointerdown", () => {
+  MUSIC.start();
+  if (state.balls <= 0) newGame();
+  else if (!state.ball.alive) { state.charging = true; state.charge = 0; }
+});
+addEventListener("pointerup", () => {
+  if (state.charging) { state.charging = false; launch(state.charge); }
+});
+
 addEventListener("keyup", (e) => {
   keys.delete(e.key);
   if ((e.key === "Enter" || e.key === " ") && state.charging) {
