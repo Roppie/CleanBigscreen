@@ -33,3 +33,6 @@ msgstr ""
 
 msgid "Games"
 msgstr ""
+
+msgid "CleanBigscreen settings"
+msgstr ""

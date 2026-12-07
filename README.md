@@ -166,22 +166,29 @@ Adding your own game is the same as adding a web app: drop
 
 ![The settings app](docs/screenshots/15-settings-en.jpg)
 
-`CleanBigscreen settings` sits in its own row on the home screen (between
-*Free streaming* and *Games*) and in the Applications row. It is a full-screen
-page made for a couch, not a desktop dialog: everything is driven by the arrow
-keys and Enter, no mouse needed, and the tiles are the real application icons at
-TV size.
+`CleanBigscreen settings` is reachable three ways, all with the remote:
+
+1. **the gear in the top bar**, right next to Plasma's own settings icon;
+2. **the sidebar** (Meta key): *CleanBigscreen settings*, just above *Settings*;
+3. its own tile in the *CleanBigscreen* row and in the Applications row.
+
+It is a full-screen page made for a couch, not a desktop dialog: everything is
+driven by the arrow keys and Enter — there is no Tab anywhere, because a TV
+remote does not have one. The tiles are the real application icons at TV size.
 
 | Key | Action |
 |---|---|
-| `←` `→` | move between tiles (or between rows in the add overlay) |
-| `↑` `↓` | move a tile up/down in the row |
-| `Enter` / `Space` | show or hide a game in the Games row |
+| `←` `→` `↑` `↓` | move between tiles (left/right wraps around, past the first tile you land on *Add app*) |
+| `↑` on the top row | to the row tabs above: `←` `→` picks *Local streaming* / *Free streaming* / *Games*, `↓` or `Enter` drops back into the tiles |
+| `→` past the last row tab | to the *Restart home screen* / *Close* buttons (`←` `→` between them, `Enter` presses) |
+| `Enter` / `Space` | show or hide a game in the Games row; open *Add app* |
 | `Delete` / `Backspace` | remove the selected tile from the row |
-| `A` or `+` | add an application to the row (searchable list of everything installed) |
-| `Tab` | next row (*Local streaming* → *Free streaming* → *Games*) |
-| `R` | restart the home screen (also a button top right) |
+| `A` or `+` | add an application to the row (type to filter the list of everything installed) |
+| `R` | restart the home screen (same as the button top right) |
 | `Esc` | save and close |
+
+So the whole app is one loop of arrows plus one button: tiles → up → row tabs →
+right → buttons, and back down again.
 
 What it changes:
 
@@ -215,6 +222,9 @@ other:
   `CleanBigscreen-Settings.desktop` and serves `pwa/settings/index.html`
   straight from the checkout (the same file `git pull` updates).
   `cbs-settings` is also a normal command, so you can start it from a terminal.
+  The top-bar icon and the sidebar entry live in the homescreen plasmoid
+  (`ui/indicators/CleanBigscreen.qml` and `ui/homeoverlay/MainColumn.qml`), so
+  they come with the fork and need no extra setup.
 
 | | |
 |---|---|

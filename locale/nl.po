@@ -37,3 +37,6 @@ msgstr "Zoeken…"
 
 msgid "Games"
 msgstr "Spellen"
+
+msgid "CleanBigscreen settings"
+msgstr "CleanBigscreen-instellingen"

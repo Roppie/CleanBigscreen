@@ -62,6 +62,9 @@
   .rowtab b { font-size: 2.1vh; }
   .rowtab small { color: var(--dim); font-size: 1.5vh; }
   .rowtab.sel { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(69,224,255,.25); background: #10222c; }
+  /* met de pijltjes naar de rij-kiezers: dan is dit de focus, niet de rij zelf */
+  .rowtab.focus { border-color: #fff; box-shadow: 0 0 0 3px rgba(255,255,255,.35); transform: translateY(-.3vh); }
+  .btn.focus { border-color: #fff; box-shadow: 0 0 0 3px rgba(255,255,255,.35); }
 
   /* tegels */
   #gridwrap { overflow: hidden; }
@@ -156,10 +159,10 @@
 
   <footer>
     <kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> move
+    <kbd>↑</kbd> from the top row → the rows above
     <kbd>Enter</kbd> open / show-hide
     <kbd>Delete</kbd> remove
     <kbd>A</kbd> add
-    <kbd>Tab</kbd> next row
     <kbd>Esc</kbd> close
   </footer>
 </div>
@@ -180,6 +183,11 @@ const api = (path, opts) => fetch(path, opts).then((r) => r.json());
 let STATE = { tiles: { local: [], streaming: [], games: [] }, hidden: [], rows: [], apps: [], games: [] };
 let rowIdx = 0;
 let focusIdx = 0;
+// Waar staat de afstandsbediening nu? "tabs" = de rij-kiezers bovenaan,
+// "grid" = de tegels, "buttons" = "Restart home screen" / "Close".
+// Zo werkt alles met alleen pijltjes + Enter; Tab is nergens nodig.
+let zone = "grid";
+let btnIdx = 0;
 let overlays = false;
 let pickList = [];
 let pickIdx = 0;
@@ -228,23 +236,28 @@ function render() {
 
   // rij-kiezer
   $("rows").innerHTML = STATE.rows.map((r, i) => `
-    <div class="rowtab ${i === rowIdx ? "sel" : ""}" data-row="${i}">
+    <div class="rowtab ${i === rowIdx ? "sel" : ""} ${zone === "tabs" && i === rowIdx ? "focus" : ""}" data-row="${i}">
       <b>${r.title}</b><small>${r.hint || ""}</small>
     </div>`).join("");
   $("rows").querySelectorAll(".rowtab").forEach((el) => {
-    el.addEventListener("click", () => { rowIdx = Number(el.dataset.row); focusIdx = 0; render(); });
+    el.addEventListener("click", () => { rowIdx = Number(el.dataset.row); focusIdx = 0; zone = "grid"; render(); });
   });
+
+  // de twee knoppen rechtsboven horen bij dezelfde band als de rij-kiezers
+  $("applyBtn").classList.toggle("focus", zone === "buttons" && btnIdx === 0);
+  $("quitBtn").classList.toggle("focus", zone === "buttons" && btnIdx === 1);
 
   // tegels
   const tiles = tilesForRow();
   const grid = $("grid");
+  const gridFocus = zone === "grid";
   const html = tiles.map((t, i) => `
-    <div class="tile ${t.hidden ? "off" : ""} ${i === focusIdx ? "focus" : ""}" data-i="${i}">
+    <div class="tile ${t.hidden ? "off" : ""} ${gridFocus && i === focusIdx ? "focus" : ""}" data-i="${i}">
       <div class="ico">${iconHtml(t.icon, t.name)}</div>
       <div class="name">${escapeHtml(t.name)}</div>
       <div class="cat">${t.hidden ? "hidden" : ""}</div>
     </div>`).join("");
-  const addFocus = focusIdx === tiles.length ? "focus" : "";
+  const addFocus = gridFocus && focusIdx === tiles.length ? "focus" : "";
   grid.innerHTML = html + `
     <div class="tile add ${addFocus}" data-i="${tiles.length}">
       <div class="ico">+</div><div class="name">Add app</div><div class="cat">A</div>
@@ -253,6 +266,7 @@ function render() {
   grid.querySelectorAll(".tile").forEach((el) => {
     el.addEventListener("click", () => {
       focusIdx = Number(el.dataset.i);
+      zone = "grid";
       render();
       activate();
     });
@@ -387,20 +401,67 @@ addEventListener("keydown", (e) => {
     return;
   }
 
+  // Esc en R gelden altijd, ook als de focus in de rij-kiezers of op de
+  // knoppen staat; anders zit je daar "vast" zonder Tab.
+  if (k === "Escape") { fetch("api/quit", { method: "POST" }); window.close(); return; }
+  if (k === "r" || k === "R") { $("applyBtn").click(); e.preventDefault(); return; }
+
   const tiles = tilesForRow();
   const cols = Math.max(1, Math.floor($("grid").clientWidth / (window.innerWidth * 0.17)));
-  if (k === "ArrowRight") { focusIdx = Math.min(tiles.length, focusIdx + 1); render(); e.preventDefault(); }
-  else if (k === "ArrowLeft") { focusIdx = Math.max(0, focusIdx - 1); render(); e.preventDefault(); }
-  else if (k === "ArrowDown") { focusIdx = Math.min(tiles.length, focusIdx + cols); render(); e.preventDefault(); }
-  else if (k === "ArrowUp") { focusIdx = Math.max(0, focusIdx - cols); render(); e.preventDefault(); }
-  else if (k === "Tab") {
-    rowIdx = (rowIdx + (e.shiftKey ? STATE.rows.length - 1 : 1)) % STATE.rows.length;
-    focusIdx = 0; render(); e.preventDefault();
+
+  // --- bovenaan: de rij-kiezers en de twee knoppen -------------------------
+  if (zone === "tabs") {
+    if (k === "ArrowLeft") {
+      rowIdx = Math.max(0, rowIdx - 1); focusIdx = 0; render();
+    } else if (k === "ArrowRight") {
+      if (rowIdx < STATE.rows.length - 1) { rowIdx += 1; focusIdx = 0; render(); }
+      else { zone = "buttons"; btnIdx = 0; render(); }
+    } else if (k === "ArrowDown" || k === "Enter" || k === " ") {
+      zone = "grid"; render();
+    }
+    e.preventDefault();
+    return;
+  }
+
+  if (zone === "buttons") {
+    if (k === "ArrowLeft") {
+      if (btnIdx > 0) { btnIdx -= 1; render(); }
+      else { zone = "tabs"; btnIdx = 0; render(); }
+    } else if (k === "ArrowRight") {
+      if (btnIdx < 1) { btnIdx += 1; render(); }
+      else { zone = "tabs"; rowIdx = 0; render(); }
+    } else if (k === "Enter" || k === " ") {
+      if (btnIdx === 0) $("applyBtn").click(); else $("quitBtn").click();
+    } else if (k === "ArrowDown" || k === "ArrowUp") {
+      zone = "grid"; render();
+    }
+    e.preventDefault();
+    return;
+  }
+
+  // --- de tegels ----------------------------------------------------------
+  const rowOf = Math.floor(focusIdx / cols);
+  const lastRow = Math.floor(tiles.length / cols);
+  // links/rechts loopt rond: vanaf de eerste tegel meteen naar "Add app" en
+  // terug. Zo is toevoegen ook op een lange rij (games) één knop ver weg.
+  if (k === "ArrowRight") {
+    focusIdx = focusIdx >= tiles.length ? 0 : focusIdx + 1; render(); e.preventDefault();
+  }
+  else if (k === "ArrowLeft") {
+    focusIdx = focusIdx === 0 ? tiles.length : focusIdx - 1; render(); e.preventDefault();
+  }
+  else if (k === "ArrowDown") {
+    if (rowOf < lastRow) focusIdx = Math.min(tiles.length, focusIdx + cols);
+    render(); e.preventDefault();
+  }
+  else if (k === "ArrowUp") {
+    if (rowOf === 0) { zone = "tabs"; render(); }          // naar de rij-kiezers
+    else { focusIdx = Math.max(0, focusIdx - cols); render(); }
+    e.preventDefault();
   }
   else if (k === "Enter" || k === " ") { activate(); e.preventDefault(); }
   else if (k === "Delete" || k === "Backspace") { removeFocused(); e.preventDefault(); }
   else if (k === "a" || k === "A" || k === "+") { openPicker(); e.preventDefault(); }
-  else if (k === "Escape") { fetch("api/quit", { method: "POST" }); window.close(); }
 });
 
 $("filter").addEventListener("input", () => { pickIdx = 0; buildPicker(); });

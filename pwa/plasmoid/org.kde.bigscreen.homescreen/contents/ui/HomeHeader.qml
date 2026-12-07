@@ -121,6 +121,18 @@ Controls.Control {
                 id: favsIndicator
                 KeyNavigation.left: radioIndicator
                 KeyNavigation.backtab: searchIndicator
+                KeyNavigation.right: cbsIndicator
+                KeyNavigation.tab: cbsIndicator
+                KeyNavigation.down: root.downTarget
+                downTarget: root.downTarget
+            }
+
+            // CleanBigscreen-instellingen: eigen rijen beheren. Staat naast de
+            // gewone Plasma-instellingen, want dat is waar je hem zoekt.
+            Indicators.CleanBigscreen {
+                id: cbsIndicator
+                KeyNavigation.left: favsIndicator
+                KeyNavigation.backtab: favsIndicator
                 KeyNavigation.right: settingsIndicator
                 KeyNavigation.tab: settingsIndicator
                 KeyNavigation.down: root.downTarget
@@ -129,12 +141,12 @@ Controls.Control {
 
             Indicators.Settings {
                 id: settingsIndicator
-                KeyNavigation.left: favsIndicator
+                KeyNavigation.left: cbsIndicator
                 KeyNavigation.right: volumeIndicator
                 KeyNavigation.tab: volumeIndicator
                 KeyNavigation.down: root.downTarget
                 downTarget: root.downTarget
-                KeyNavigation.backtab: favsIndicator
+                KeyNavigation.backtab: cbsIndicator
             }
 
             Indicators.Volume {

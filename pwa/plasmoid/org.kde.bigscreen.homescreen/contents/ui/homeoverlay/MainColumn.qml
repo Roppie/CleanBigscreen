@@ -4,6 +4,7 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls as QQC2
+import QtCore
 
 import org.kde.kirigami as Kirigami
 import org.kde.ki18n
@@ -28,6 +29,22 @@ ColumnLayout {
 
     signal closeRequested()
     signal screenshotRequested()
+
+    readonly property string homePath: String(StandardPaths.writableLocation(StandardPaths.HomeLocation)).replace(/^file:\/\//, "")
+
+    // Start de CleanBigscreen-instellingen zonder eigen proces-API: dezelfde
+    // executable-engine die de rest van de plasmoid voor scripts gebruikt.
+    P5Support.DataSource {
+        id: cbsRunner
+        engine: "executable"
+        connectedSources: []
+        onNewData: function (source, data) {
+            cbsRunner.disconnectSource(source)
+        }
+        function run(command) {
+            cbsRunner.connectSource(command)
+        }
+    }
 
     function focusTasks() {
         if (tasksButton.visible) {
@@ -236,10 +253,10 @@ ColumnLayout {
                 raisedBackground: false
                 Layout.fillWidth: true
 
-                property Item downItem: visible ? keyboardButton : settingsButton
+                property Item downItem: visible ? keyboardButton : cbsButton
                 property Item upItem: visible ? keyboardButton : controllerButton.upItem
                 KeyNavigation.up: controllerButton.upItem
-                KeyNavigation.down: settingsButton
+                KeyNavigation.down: cbsButton
 
                 visible: Keyboards.KWinVirtualKeyboard.available
                 icon.name: "input-keyboard-virtual-symbolic"
@@ -257,11 +274,28 @@ ColumnLayout {
                 }
             }
 
+            // CleanBigscreen-instellingen: de rijen van de home screen beheren.
+            // Bewust vlak boven de Plasma-instellingen, dat is waar je hem zoekt.
+            Bigscreen.ButtonDelegate {
+                id: cbsButton
+                raisedBackground: false
+                Layout.fillWidth: true
+
+                KeyNavigation.up: keyboardButton.upItem
+                KeyNavigation.down: settingsButton
+
+                text: i18nd("cleanbigscreen", "CleanBigscreen settings")
+                icon.name: "preferences-system-symbolic"
+                onClicked: {
+                    cbsRunner.run(root.homePath + "/.local/bin/cbs-settings");
+                }
+            }
+
             Bigscreen.ButtonDelegate {
                 id: settingsButton
                 raisedBackground: false
                 Layout.fillWidth: true
-                KeyNavigation.up: keyboardButton.upItem
+                KeyNavigation.up: cbsButton
 
                 text: i18n("Settings")
                 icon.name: "settings-configure-symbolic"

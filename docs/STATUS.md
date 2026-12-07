@@ -1882,3 +1882,29 @@ restarted, and `cbs-settings` launched for real — main view, Games view (with 
 hidden game) and the add-app overlay all render at 1280×720 (new screenshots
 15, 16 and 17). `README.md` got a Settings app section plus the corrected games
 row/plunger text. Nothing pushed yet.
+
+### 5. Reachable with the remote, and no Tab anymore
+
+The settings app used to live only in its own row, and switching rows meant
+pressing Tab — which a TV remote does not have. Three changes:
+
+* **Top bar**: a new indicator (`ui/indicators/CleanBigscreen.qml`, icon
+  `preferences-system-symbolic`) sits right next to Plasma's settings gear and
+  starts `~/.local/bin/cbs-settings` through a `Plasma5Support.DataSource`
+  (`engine: "executable"`), the same mechanism the channel picker uses. The
+  header's KeyNavigation is rewired: Favorites → CleanBigscreen → Settings.
+* **Sidebar** (Meta): `CleanBigscreen settings` / *CleanBigscreen-instellingen*
+  above *Settings* in `homeoverlay/MainColumn.qml`, with the up/down chain
+  updated (keyboard → CleanBigscreen → Settings). The label was added to
+  `locale/nl.po` and the catalogue recompiled.
+* **The app itself** now has three zones instead of a Tab key: `grid` → `tabs`
+  (arrow up on the top row) → `buttons` (arrow right past the last row tab),
+  and back down again. Left/right on the tiles wraps, so *Add app* is one press
+  away even on the 20-game row. The footer hints say so as well.
+
+Bug found while testing: the sidebar called `cbsRunner.homePath` instead of
+`root.homePath`, so the command became `undefined/.local/bin/cbs-settings` and
+nothing happened (silently, because the executable engine discards output). With
+`root.homePath` it launches. Both entries were tested on the TV with `dotool`
+(arrows + Enter on the header icon and in the sidebar), and screenshots 15-17
+were retaken with the new footer.
