@@ -4,19 +4,27 @@
 
 # CleanBigscreen
 
-**Plasma Bigscreen as a living-room TV box.** One `install.sh` turns a fresh
-Fedora KDE / Nobara / Raspberry Pi OS install into a couch-friendly media
-centre: a continue-watching row, Flemish/Dutch live TV, radio with a
-full-screen player, and streaming services as Chromium web apps.
+**A Plasma Bigscreen mod that turns your TV into a living-room box.**
+CleanBigscreen does not replace Plasma Bigscreen: it *is* Plasma Bigscreen, with
+the homescreen plasmoid swapped for a fork (`org.kde.bigscreen.homescreen`)
+that adds a continue-watching row, local streaming tiles, a live-TV channel
+picker, a radio player and a settings app you can drive with the remote. The
+rest of the desktop, the session, the controller support and the KDE stack stay
+exactly as your distro ships them — the mod lives in your `$HOME`, so a bad
+review or a `git pull` never locks you out of your own computer.
+
+One `install.sh` turns a fresh Fedora KDE / Nobara / Raspberry Pi OS install into
+a couch-friendly media centre. The default config is the **Belgian edition**:
+Flemish/Dutch live TV, VRT radio and the streaming services that actually work
+here — but every row is data (`config/*.json`), so a fork is your country's
+edition within minutes.
 
 Works on **x86_64** (old laptops, mini-PCs) and **ARM64** (Raspberry Pi 4/5).
 
-**Belgian edition.** The defaults are built around what actually works here:
-VRT MAX, VTM GO, Play, WTV and RTBF Auvio, the Flemish public radio streams
-(VRT), and the free services that are not geo-blocked (Plex, ARTE, wedotv,
-NASA+, Internet Archive, Filmzie, Rakuten Viki, Nick Jr., Cartoon Network).
-Nothing in the code is Belgium-specific — swap `config/*.json` and it becomes
-your country's edition.
+Out of the box that means VRT MAX, VTM GO, Play, WTV and RTBF Auvio, the
+Flemish public radio streams (VRT), and the free services that are not
+geo-blocked (Plex, ARTE, wedotv, NASA+, Internet Archive, Filmzie, Rakuten Viki,
+Nick Jr., Cartoon Network).
 
 > This repository is my own TV box, published so others can fork it. Everything
 > personal (browser profiles, cookies, logins, wifi, tokens) stays out of the
@@ -43,6 +51,11 @@ your country's edition.
 | ![Games row](docs/screenshots/10-games-en.jpg) | ![Pinball](docs/screenshots/11-pinball-en.jpg) |
 | ![Snake](docs/screenshots/12-snake-en.jpg) | ![Mini golf](docs/screenshots/13-minigolf-en.jpg) |
 
+| | |
+|---|---|
+| ![Settings app](docs/screenshots/15-settings-en.jpg) | ![Live TV row in the settings app](docs/screenshots/18-settings-livetv-en.jpg) |
+| ![Radio stations](docs/screenshots/19-settings-radio-en.jpg) | ![Editing a station](docs/screenshots/20-settings-edit-en.jpg) |
+
 ![Sidebar with navigation](docs/screenshots/05-sidebar-en.jpg)
 
 *Screenshots from the actual box. The "Continue watching" row is what the app is
@@ -57,10 +70,10 @@ is in the [language section](#language-i18n).*
 | **Continue watching / New** | Rows with resumable films and episodes, and new episodes, from every source below (`verderkijken-json`, `nieuw-json`) |
 | **Local streaming** | Tiles for VRT MAX, VTM GO, Play, WTV, RTBF Auvio (their own `.desktop` launchers) |
 | **Free streaming** | Plex, ARTE, wedotv, NASA+, Internet Archive, Filmzie, Rakuten Viki, Nick Jr., Cartoon Network |
-| **CleanBigscreen** | The settings app: add or remove tiles from the rows with the remote, hide games you never play, restart the home screen — see [Settings app](#settings-app) |
+| **CleanBigscreen** | The settings app: edit **every** row with the remote — streaming tiles, live-TV channels, radio stations, hidden games — plus import/export so rows can be shared as JSON or CSV. See [Settings app](#settings-app) |
 | **Games** | Everything on the box with the `Game` category — the three included HTML5 games (Pinball, Snake, Mini golf) **and** your Steam/Flatpak games, which appear here automatically |
-| **Live tv** | Channel picker with 19 channels from `config/channels.json` (VRT, VTM, Sporza, …) |
-| **Radio** | 16 stations from `config/radio.json`, with a full-screen player and 6 visualisations |
+| **Live tv** | Channel picker with 19 channels from `config/channels.json` (VRT, VTM, Sporza, …), editable in the settings app |
+| **Radio** | 16 stations from `config/radio.json`, with a full-screen player and 6 visualisations — add your own station in the settings app |
 | **Search** | Plasma's own search overlay (apps + web results) |
 | **Remote control** | Arrows/Enter/Back work; `plasma-remotecontrollers` optional |
 | **Automatic updates** | `cleanbigscreen-update.timer`: 2 min after boot, then `git pull` every 6 hours |
@@ -174,29 +187,41 @@ Adding your own game is the same as adding a web app: drop
 
 It is a full-screen page made for a couch, not a desktop dialog: everything is
 driven by the arrow keys and Enter — there is no Tab anywhere, because a TV
-remote does not have one. The tiles are the real application icons at TV size.
+remote does not have one. The tiles are the real application icons at TV size,
+channels and stations get their own colour, and the whole thing uses the logo's
+palette (coral, green, amber) with the logo itself in the header.
 
 | Key | Action |
 |---|---|
 | `←` `→` `↑` `↓` | move between tiles (left/right wraps around, past the first tile you land on *Add app*) |
-| `↑` on the top row | to the row tabs above: `←` `→` picks *Local streaming* / *Free streaming* / *Games*, `↓` or `Enter` drops back into the tiles |
-| `→` past the last row tab | to the *Restart home screen* / *Close* buttons (`←` `→` between them, `Enter` presses) |
-| `Enter` / `Space` | show or hide a game in the Games row; open *Add app* |
-| `Delete` / `Backspace` | remove the selected tile from the row |
-| `A` or `+` | add an application to the row (type to filter the list of everything installed) |
+| `↑` on the top row | to the row tabs above: `←` `→` picks *Local streaming* / *Free streaming* / *Live TV* / *Radio* / *Games*, `↓` or `Enter` drops back into the tiles |
+| `→` past the last row tab | to the *Import* / *Export* / *Restart home screen* / *Close* buttons (`←` `→` between them, `Enter` presses) |
+| `Enter` / `Space` | show or hide a game; **edit** a channel or station; open *Add app* |
+| `Delete` / `Backspace` | remove the selected tile, channel or station |
+| `A` or `+` | add (application picker, or the channel/station form) |
 | `R` | restart the home screen (same as the button top right) |
 | `Esc` | save and close |
 
 So the whole app is one loop of arrows plus one button: tiles → up → row tabs →
-right → buttons, and back down again.
+right → buttons, and back down again. While a channel or station form is open
+the same two keys do the rest: `↑` `↓` walks name → group → url → Save →
+Cancel, `Enter` saves, `Esc` cancels.
 
 What it changes:
 
 * **Local streaming / Free streaming** — add and remove tiles (reorder with
-  `↑`/`↓`). Written to `config/tiles.json`.
+  `↑`/`↓`), from the list of everything installed on the box. Written to
+  `config/tiles.json`.
+* **Live TV** — the channel picker behind the *Live tv* button: add a channel,
+  edit its name/group/URL, delete it, or reorder. Written to
+  `config/channels.json`. Every channel gets a coloured tile with its initial,
+  so a row of 19 channels stays readable from the couch.
+* **Radio** — the stations in the radio player, same editor, written to
+  `config/radio.json` (`id`, `name`, `sub`, `color`, `stream`).
 * **Games** — the row is built from the installed applications, so tiles cannot
   be added by hand; instead every game can be **hidden** (unchecked) without
   uninstalling it. The hidden list also lives in `config/tiles.json`.
+* **Import / Export** — see [Sharing rows](#sharing-rows-with-the-community).
 * **Restart home screen** — `systemctl --user restart plasma-plasmashell`, so a
   change is visible immediately instead of after a reboot.
 
@@ -225,6 +250,54 @@ other:
   The top-bar icon and the sidebar entry live in the homescreen plasmoid
   (`ui/indicators/CleanBigscreen.qml` and `ui/homeoverlay/MainColumn.qml`), so
   they come with the fork and need no extra setup.
+
+### Sharing rows with the community
+
+A row is just data, so it travels well. **Export** writes two files into
+`~/Downloads` (or `$HOME` on a box without a Downloads folder):
+
+```
+cleanbigscreen-20261207-025519.csv
+cleanbigscreen-20261207-025519.json
+```
+
+The JSON is a full snapshot (all rows + the hidden list); the CSV is one line per
+tile, channel or station, and every webapp carries its URL, so someone else can
+rebuild it:
+
+```csv
+kind,name,sub,color,url,desktop,icon
+local,VRT MAX,,,https://www.vrt.be/vrtmax/,WebApp-VRTMAX.desktop,webapp-vrt-max
+streaming,Plex,,,https://watch.plex.tv/,WebApp-Plex.desktop,webapp-plex
+channel,MTV Live,MTV,#ff0066,https://example.org/mtv,,
+radio,Radio Caroline,Oldies,#22c55e,https://example.org/caroline.mp3,,
+```
+
+**Import** takes the newest `cleanbigscreen*.json` / `*.csv` (also
+`tiles*`, `channels*`, `radio*`) it can find in, in this order:
+
+```
+~/.local/share/cleanbigscreen/import/   ← drop a file here, easiest
+~/Downloads/
+~/Desktop/
+$HOME
+```
+
+and writes the rows it finds back into the matching config, with a timestamped
+backup first. Rows in the file **replace** the rows on the box (it is not a
+merge), so export first if you are unsure.
+
+The nice part for sharing: if an imported webapp tile points at a `.desktop`
+that does not exist yet, the importer **creates it** — `Exec=…/webapp-open <url>`,
+the icon you listed, a `StartupWMClass` — so a CSV from someone else really
+works instead of adding dead tiles. `install.sh` does not need to run again; the
+tile opens straight away.
+
+So a community "app pack" is a five-line CSV in a gist:
+
+1. copy the block above into `~/Downloads/cleanbigscreen-mypack.csv`;
+2. press **Import** in the settings app;
+3. press **Restart home screen** and the tiles are there, clickable.
 
 | | |
 |---|---|
@@ -276,12 +349,18 @@ puts them back.
 4. **Configs** from `config/*.json` to `~/.config/cleanbigscreen/` (symlinked:
    edit the JSON and restart the plasmashell).
 5. **`.desktop` files** are rendered (`@BIN@`, `@HOME@`, `@DATA@`, `@REPO@`)
-   into `generated/applications` and symlinked.
+   into `generated/applications` and symlinked — that is also how the
+   *CleanBigscreen settings* launcher reaches the top bar and the sidebar.
 6. **Radio player**: `config/radio.json` → `pwa/html/radio-player.generated.html`.
 7. **Translations**: `locale/*.po` → `.mo` in `~/.local/share/locale/<lang>/LC_MESSAGES/`
    (with `tools/po2mo.py`, so `msgfmt` is not required).
 8. **`systemd --user`**: `cleanbigscreen-update.timer` (+ service),
    `verderkijken-refresh.timer`, `radio-nowplaying.service`, `dvd-play.service`.
+
+Nothing outside `$HOME` is touched, and the only system Plasma file that gets
+replaced is one *user override* of the homescreen plasmoid — remove
+`~/.local/share/plasma/plasmoids/org.kde.bigscreen.homescreen` and you are back
+to stock Plasma Bigscreen (that is also what `uninstall.sh` does).
 
 ### Where things land
 
@@ -310,18 +389,24 @@ Everything region-specific lives in JSON, not in QML:
 | `config/tiles.json` | tiles per row (`local`, `streaming`, `system`, `games`): `name`, `icon`, `desktop`, plus `hidden` (games switched off in the settings app). Easiest to edit in the [settings app](#settings-app) |
 | `config/settings.json` | priorities, limits, refresh interval, extra Chromium flags |
 
-Adding a channel is one line:
+Adding a channel is one line — but you do not have to touch the file:
 
 ```json
 { "name": "BBC One", "sub": "Live", "color": "#b80000", "url": "https://www.bbc.co.uk/iplayer/live/bbcone" }
 ```
 
-Then:
+The easy way is the [settings app](#settings-app) → *Live TV* → *Add channel*,
+where the same line is three fields on screen. The file is still the truth, so
+either way works:
 
 ```bash
-$EDITOR ~/.config/cleanbigscreen/channels.json
+$EDITOR ~/.config/cleanbigscreen/channels.json   # of de settings-app gebruiken
 systemctl --user restart plasma-plasmashell.service
 ```
+
+Same for a radio station (`stream` instead of `url`) and for the streaming
+tiles. Do you want to share what you made? Use **Export** — the CSV it writes is
+exactly the format the [community](#sharing-rows-with-the-community) imports.
 
 New web app? Drop a `desktop-files/WebApp-*.desktop.in` in the repo
 (`Exec=@BIN@/webapp-open <url>`, `Icon=webapp-…`) and a 512px icon in `icons/`.
@@ -375,7 +460,7 @@ compiled into `~/.local/share/locale/nl/LC_MESSAGES/cleanbigscreen.mo`.
 * Any other language → English (until someone adds a `<lang>.po`; PRs welcome).
 
 Every string CleanBigscreen itself adds is listed in
-`locale/cleanbigscreen.pot` (9 strings: rows, tiles, search placeholder).
+`locale/cleanbigscreen.pot` (10 strings: rows, tiles, search placeholder, settings entry).
 
 The **web apps and the radio player** follow the session language too. Chromium
 remembers its language in the profile, so without help a web app stayed in the
@@ -467,6 +552,9 @@ account name or e-mail address in them.
 | Black screen / no widgets after install | `systemctl --user restart plasma-plasmashell.service` (never restart `plasma-kwin_wayland`) |
 | "Continue watching" stays empty | run `~/.local/bin/verderkijken-json` by hand; watch `journalctl --user -f` |
 | Changing channels has no effect | the JSON lives in `~/.config/cleanbigscreen/`; restart the plasmashell afterwards |
+| Import says “No import file” | put `cleanbigscreen-*.csv` or `.json` in `~/Downloads` or `~/.local/share/cleanbigscreen/import/`, then press Import again |
+| An imported tile does nothing | the row needs a `.desktop`; the importer makes one when the CSV has a `url`. Check `~/.local/share/applications/` |
+| A channel or station plays nothing | the settings app wants an `http(s)://` address; the Live tv picker and radio player use it verbatim |
 | No DRM video (Netflix, …) | Widevine is missing: Fedora `chromium-widevine-helper`, Pi OS `libwidevinecdm0` |
 | Radio player shows the old list | `./install.sh --update` (regenerates `radio-player.generated.html`) |
 | Pi 4/5 plays 1080p choppy | check that `chromium-lib.sh` passes the VAAPI flags (`uname -m`) |

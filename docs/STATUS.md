@@ -1908,3 +1908,61 @@ nothing happened (silently, because the executable engine discards output). With
 `root.homePath` it launches. Both entries were tested on the TV with `dotool`
 (arrows + Enter on the header icon and in the sidebar), and screenshots 15-17
 were retaken with the new footer.
+
+## 7 December 2026 (eighth round) — live TV and radio in the app, import/export, logo
+
+### 1. Two more rows in the settings app
+
+`ROWS` in `cbs-settings-serve` now has five entries; `channels` and `radio` are
+real editors, not just viewers:
+
+* **Live TV** — `config/channels.json`, tiles drawn as a coloured badge with the
+  channel's initial instead of an icon (19 channels, no icon files needed).
+* **Radio** — `config/radio.json`, same idea, `stream` instead of `url`.
+* `Enter` on a channel or station opens a small form (name / group / url →
+  Save → Cancel) that is navigated with `↑` `↓` and `Enter`, so nothing needs a
+  keyboard except typing the address. `Delete` removes, `A`/`+`/the *Add* tile
+  adds, and a new entry gets a colour from a fixed palette (`colorFor()`).
+* The save handler validates (name required, `http(s)://` only, `id` derived
+  from the name for radio) and writes each file with its own
+  `*.bak-cbs-<stamp>`.
+
+### 2. Export and import, so rows can be shared
+
+* **Export** writes `cleanbigscreen-<stamp>.json` (full snapshot) and `.csv`
+  (one line per tile) into `~/Downloads`, and the CSV carries the **URL of every
+  webapp** — read back out of the `.desktop` `Exec=` line by `desktop_url()`.
+* **Import** picks the newest `cleanbigscreen*.json|csv` (also `tiles*`,
+  `channels*`, `radio*`) from `~/.local/share/cleanbigscreen/import/`,
+  `~/Downloads`, `~/Desktop` or `$HOME`, and writes back the rows it finds.
+* The important bit for sharing: `ensure_webapp()` **creates the missing
+  `.desktop`** for an imported tile that has a `url`
+  (`Exec=~/.local/bin/webapp-open <url>`, the icon from the CSV, a
+  `StartupWMClass`), so a pasted CSV produces working tiles instead of dead
+  ones. Tested with a five-line "app pack".
+
+Bugs found while testing: a CSV with an extra comma made `DictReader` hand lists
+to `.strip()` (now coerced, and the endpoint returns 400 instead of dropping the
+connection); `import_candidates()` used to include `config_dir()` itself, so it
+would happily import its own live `radio.json`; and `apply_import()` ran
+`ensure_webapp()` on the *cleaned* rows, which had already lost the URL.
+
+### 3. Look: the logo
+
+The app now uses the logo's palette — coral `#F26444`, green `#22C55E`, amber
+`#F59E0B` on a warm dark background — and the header shows the TV-and-play mark
+from `logo.svg` (same geometry, cropped `viewBox`, white outline for dark mode).
+
+### 4. Screenshots and docs
+
+Retaken on the TV: 15 (Local streaming), 16 (Games with a hidden game), 17
+(add-app overlay), plus new 18 (Live TV), 19 (Radio), 20 (edit form) and an
+English 05-sidebar (the sidebar now has the *CleanBigscreen settings* entry).
+The four game shots were regenerated too — the snake injection had produced a
+snake split in two halves over the wrap edge, now one contiguous body.
+
+README: it now opens by saying this is a **mod of Plasma Bigscreen** rather than
+a replacement, the gallery has the settings screens, the settings section covers
+all five rows and the form, there is a new *Sharing rows with the community*
+section with the CSV schema and the import folders, the i18n count went to 10,
+and the troubleshooting table knows about Import/No import file/dead tiles.

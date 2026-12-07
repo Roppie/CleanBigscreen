@@ -13,7 +13,9 @@
 #
 # SPDX-License-Identifier: MIT
 import argparse
+import csv
 import datetime
+import io
 import json
 import os
 import re
@@ -50,13 +52,21 @@ ICON_EXTS = (".png", ".svg", ".xpm", ".jpg")
 # tiles.json, maar uit alle apps met Categories=…Game…, en je kunt ze hier
 # verbergen (tiles.json -> "hidden").
 ROWS = [
-    {"key": "local", "title": "Local streaming",
+    {"key": "local", "title": "Local streaming", "kind": "webapp",
      "hint": "VRT MAX, VTM GO, Play, WTV, RTBF Auvio"},
-    {"key": "streaming", "title": "Free streaming",
+    {"key": "streaming", "title": "Free streaming", "kind": "webapp",
      "hint": "Plex, ARTE, wedotv, NASA+ …"},
-    {"key": "games", "title": "Games",
+    {"key": "channels", "title": "Live TV", "kind": "channel",
+     "hint": "Channel picker behind the Live tv button"},
+    {"key": "radio", "title": "Radio", "kind": "radio",
+     "hint": "Stations in the radio player"},
+    {"key": "games", "title": "Games", "kind": "game",
      "hint": "All games on this box — uncheck to hide one"},
 ]
+
+# Welke JSON hoort bij welke rij (games heeft geen eigen bestand: die rij komt
+# uit de geïnstalleerde apps en alleen "hidden" staat in tiles.json).
+ROW_FILES = {"tiles": "tiles.json", "channels": "channels.json", "radio": "radio.json"}
 
 
 # --------------------------------------------------------------- config -----
@@ -78,19 +88,22 @@ def tiles_path():
     return os.path.join(config_dir(), "tiles.json")
 
 
-def load_tiles():
+def cfg_path(name):
+    return os.path.join(config_dir(), name)
+
+
+def load_json(name, default):
     try:
-        with open(tiles_path(), "r", encoding="utf-8") as handle:
+        with open(cfg_path(name), "r", encoding="utf-8") as handle:
             data = json.load(handle)
     except (OSError, ValueError):
-        data = {}
-    if not isinstance(data, dict):
-        data = {}
-    return data
+        return default
+    return data if isinstance(data, type(default)) else default
 
 
-def write_tiles(data):
-    path = tiles_path()
+def write_json(name, data):
+    """Schrijf een configbestand met een tijdsgestempelde back-up ernaast."""
+    path = cfg_path(name)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
     if os.path.exists(path):
@@ -100,6 +113,354 @@ def write_tiles(data):
         json.dump(data, handle, ensure_ascii=False, indent=2)
         handle.write("\n")
     os.replace(tmp, path)
+    return path
+
+
+def load_tiles():
+    return load_json("tiles.json", {})
+
+
+def write_tiles(data):
+    return write_json("tiles.json", data)
+
+
+def load_channels():
+    rows = load_json("channels.json", [])
+    return [r for r in rows if isinstance(r, dict)]
+
+
+def load_radio():
+    rows = load_json("radio.json", [])
+    return [r for r in rows if isinstance(r, dict)]
+
+
+# ------------------------------------------------------------- importeren ---
+def slug(text):
+    out = re.sub(r"[^a-z0-9]+", "-", str(text).lower()).strip("-")
+    return out[:40] or "app"
+
+
+def app_dirs():
+    return [os.path.join(HOME, ".local/share/applications")] + [
+        d for d in APP_DIRS if d != os.path.join(HOME, ".local/share/applications")]
+
+
+def desktop_known(name):
+    for folder in app_dirs():
+        if os.path.exists(os.path.join(folder, name)):
+            return True
+    return False
+
+
+def safe_url(url):
+    url = str(url or "").strip()
+    if not re.match(r"^https?://[^\s\"'<>]+$", url):
+        return ""
+    return url[:500]
+
+
+def safe_desktop(name, label):
+    name = str(name or "").strip()
+    name = re.sub(r"[^A-Za-z0-9._@+-]", "", name)[:80]
+    if not name or not name.endswith(".desktop"):
+        name = "WebApp-" + slug(label).replace("-", " ").title().replace(" ", "") + ".desktop"
+    return name
+
+
+def ensure_webapp(row):
+    """Maak een .desktop aan voor een geïmporteerde webapp die er nog niet is.
+
+    Zo werkt een gedeelde CSV ook echt: de tegel opent dan via webapp-open.
+    """
+    url = safe_url(row.get("url"))
+    if not url:
+        return None
+    name = str(row.get("name", "")).strip()[:60]
+    if not name:
+        return None
+    desktop = safe_desktop(row.get("desktop"), name)
+    if desktop_known(desktop):
+        return None
+    icon = re.sub(r"[^A-Za-z0-9._@+-]", "", str(row.get("icon", "")))[:80] or "web-browser"
+    opener = os.path.join(HOME, ".local/bin/webapp-open")
+    if not os.path.exists(opener):
+        candidate = os.path.join(ROOT, "pwa/bin/webapp-open")
+        opener = candidate if os.path.exists(candidate) else "webapp-open"
+    folder = app_dirs()[0]
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, desktop)
+    try:
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write("[Desktop Entry]\n")
+            handle.write("Type=Application\n")
+            handle.write("Name=%s\n" % name.replace("\n", " "))
+            handle.write("Comment=CleanBigscreen — web app (imported)\n")
+            handle.write("Exec=%s %s\n" % (opener, url))
+            handle.write("Icon=%s\n" % icon)
+            handle.write("Terminal=false\n")
+            handle.write("Categories=Network;WebBrowser;\n")
+            handle.write("StartupWMClass=webapp-%s\n" % slug(name))
+        os.chmod(path, 0o755)
+    except OSError:
+        return None
+    return desktop
+
+
+def clean_webapps(rows):
+    clean = []
+    seen = set()
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        name = str(row.get("name", "")).strip()[:80]
+        desktop = str(row.get("desktop", "")).strip()[:200]
+        if not name or not desktop or desktop in seen:
+            continue
+        seen.add(desktop)
+        icon = re.sub(r"[^A-Za-z0-9._@+-]", "", str(row.get("icon", "")))[:200]
+        clean.append({"name": name, "icon": icon, "desktop": desktop})
+    return clean
+
+
+def clean_channels(rows):
+    clean = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        name = str(row.get("name", "")).strip()[:60]
+        url = safe_url(row.get("url"))
+        if not name or not url:
+            continue
+        clean.append({
+            "name": name,
+            "sub": str(row.get("sub", "")).strip()[:40],
+            "color": str(row.get("color", "#5b3f9e")).strip()[:16] or "#5b3f9e",
+            "url": url,
+        })
+    return clean
+
+
+def clean_radio(rows):
+    clean = []
+    seen = set()
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        name = str(row.get("name", "")).strip()[:60]
+        stream = safe_url(row.get("stream") or row.get("url"))
+        if not name or not stream:
+            continue
+        ident = str(row.get("id", "")).strip()[:40] or slug(name)
+        while ident in seen:
+            ident += "-2"
+        seen.add(ident)
+        clean.append({
+            "id": ident,
+            "name": name,
+            "sub": str(row.get("sub", "")).strip()[:40],
+            "color": str(row.get("color", "#5b3f9e")).strip()[:16] or "#5b3f9e",
+            "stream": stream,
+        })
+    return clean
+
+
+# ------------------------------------------------------ delen (import/export) --
+CSV_COLUMNS = ["kind", "name", "sub", "color", "url", "desktop", "icon"]
+
+
+def export_dirs():
+    return [os.path.join(HOME, "Downloads"), os.path.join(HOME, "Desktop"), HOME]
+
+
+def export_target(stamp, ext):
+    for folder in export_dirs():
+        if os.path.isdir(folder):
+            return os.path.join(folder, "cleanbigscreen-%s.%s" % (stamp, ext))
+    return os.path.join(config_dir(), "cleanbigscreen-%s.%s" % (stamp, ext))
+
+
+def desktop_url(desktop):
+    """De URL uit een webapp-.desktop, zodat een export deelbaar is."""
+    for folder in app_dirs():
+        path = os.path.join(folder, str(desktop or ""))
+        if not os.path.exists(path):
+            continue
+        try:
+            with open(path, "r", encoding="utf-8", errors="replace") as handle:
+                for line in handle:
+                    if line.startswith("Exec=") and "webapp-open" in line:
+                        parts = line.split()
+                        return parts[-1].strip() if parts else ""
+        except OSError:
+            return ""
+        return ""
+    return ""
+
+
+def with_url(rows):
+    out = []
+    for row in rows:
+        entry = dict(row)
+        entry["url"] = desktop_url(row.get("desktop"))
+        out.append(entry)
+    return out
+
+
+def build_export():
+    tiles = load_tiles()
+    return {
+        "cleanbigscreen": 1,
+        "exported": datetime.datetime.now().replace(microsecond=0).isoformat(),
+        "local": with_url(clean_webapps(tiles.get("local", []))),
+        "streaming": with_url(clean_webapps(tiles.get("streaming", []))),
+        "hidden": [str(x) for x in tiles.get("hidden", []) if str(x).strip()],
+        "channels": clean_channels(load_channels()),
+        "radio": clean_radio(load_radio()),
+    }
+
+
+def build_csv():
+    out = io.StringIO()
+    writer = csv.writer(out, lineterminator="\n")
+    writer.writerow(CSV_COLUMNS)
+    data = build_export()
+    for key in ("local", "streaming"):
+        for row in data[key]:
+            writer.writerow([key, row["name"], "", "", row.get("url", ""),
+                             row["desktop"], row["icon"]])
+    for row in data["channels"]:
+        writer.writerow(["channel", row["name"], row["sub"], row["color"], row["url"], "", ""])
+    for row in data["radio"]:
+        writer.writerow(["radio", row["name"], row["sub"], row["color"], row["stream"], "", ""])
+    return out.getvalue()
+
+
+def write_export():
+    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    paths = {}
+    for ext, text in (("json", json.dumps(build_export(), ensure_ascii=False, indent=2) + "\n"),
+                      ("csv", build_csv())):
+        path = export_target(stamp, ext)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        paths[ext] = path
+    return paths
+
+
+def import_dirs():
+    # bewust niet config_dir(): dat zijn de bestanden die we zelf net schrijven
+    return [
+        os.path.join(HOME, ".local/share/cleanbigscreen/import"),
+        os.path.join(HOME, "Downloads"),
+        os.path.join(HOME, "Desktop"),
+        HOME,
+    ]
+
+
+def import_candidates():
+    found = []
+    for folder in import_dirs():
+        try:
+            names = os.listdir(folder)
+        except OSError:
+            continue
+        for name in names:
+            low = name.lower()
+            if not low.endswith((".json", ".csv")):
+                continue
+            if ".bak" in low or low.startswith("."):
+                continue
+            if not any(hint in low for hint in ("cleanbigscreen", "tiles", "channels", "radio")):
+                continue
+            path = os.path.join(folder, name)
+            try:
+                found.append((os.path.getmtime(path), path))
+            except OSError:
+                pass
+    found.sort(reverse=True)
+    return [p for _, p in found]
+
+
+def payload_from_json(data):
+    if not isinstance(data, dict):
+        return None
+    out = {}
+    if isinstance(data.get("tiles"), dict):          # tiles.json zelf
+        data = dict(data.get("tiles"), hidden=data.get("hidden", []))
+    for key in ("local", "streaming", "hidden"):
+        if key in data:
+            out[key] = data[key]
+    if isinstance(data.get("channels"), list):
+        out["channels"] = data["channels"]
+    if isinstance(data.get("radio"), list):
+        out["radio"] = data["radio"]
+    if isinstance(data.get("stations"), list):       # radio.json variant
+        out["radio"] = data["stations"]
+    return out or None
+
+
+def payload_from_csv(text):
+    reader = csv.DictReader(io.StringIO(text))
+    if not reader.fieldnames or "name" not in reader.fieldnames:
+        return None
+    out = {"local": [], "streaming": [], "channels": [], "radio": []}
+    for raw in reader:
+        # extra komma's of een ontbrekende kolom mogen nooit een crash geven
+        row = {}
+        for key, value in raw.items():
+            if not key:
+                continue
+            row[key.strip().lower()] = value.strip() if isinstance(value, str) else ""
+        kind = row.get("kind", "").lower()
+        if kind in ("local", "streaming", "webapp", ""):
+            key = "local" if kind == "local" else "streaming"
+            if row.get("url") or row.get("desktop"):
+                out[key].append({"name": row.get("name", ""), "desktop": row.get("desktop", ""),
+                                 "icon": row.get("icon", ""), "url": row.get("url", "")})
+        elif kind in ("channel", "live", "livetv", "tv"):
+            out["channels"].append({"name": row.get("name", ""), "sub": row.get("sub", ""),
+                                    "color": row.get("color", ""), "url": row.get("url", "")})
+        elif kind in ("radio", "station"):
+            out["radio"].append({"name": row.get("name", ""), "sub": row.get("sub", ""),
+                                 "color": row.get("color", ""), "stream": row.get("url", "")})
+    return {k: v for k, v in out.items() if v}
+
+
+def apply_import(payload):
+    """Schrijf de geïmporteerde rijen weg; maakt ontbrekende webapps aan."""
+    if not isinstance(payload, dict) or not payload:
+        return {}, []
+    tiles = load_tiles()
+    created = []
+    counts = {}
+    for key in ("local", "streaming"):
+        if key not in payload:
+            continue
+        raw = [r for r in payload[key] if isinstance(r, dict)]
+        # eerst de ontbrekende .desktop-bestanden aanmaken (daar is de url voor
+        # nodig), daarna pas opschonen tot wat tiles.json bewaart
+        for row in raw:
+            new = ensure_webapp(row)
+            if new:
+                created.append(new)
+        rows = clean_webapps(raw)
+        tiles[key] = rows
+        counts[key] = len(rows)
+    if "hidden" in payload and isinstance(payload["hidden"], list):
+        tiles["hidden"] = sorted({str(x)[:200] for x in payload["hidden"] if str(x).strip()})
+        counts["hidden"] = len(tiles["hidden"])
+    if any(k in payload for k in ("local", "streaming", "hidden")):
+        write_tiles(tiles)
+    if "channels" in payload:
+        rows = clean_channels(payload["channels"])
+        write_json("channels.json", rows)
+        counts["channels"] = len(rows)
+    if "radio" in payload:
+        rows = clean_radio(payload["radio"])
+        write_json("radio.json", rows)
+        counts["radio"] = len(rows)
+    return counts, created
 
 
 # ----------------------------------------------------------------- apps -----
@@ -247,11 +608,25 @@ class Handler(BaseHTTPRequestHandler):
             self.send(200, {
                 "tiles": {k: tiles.get(k, []) for k in ("local", "streaming", "games")},
                 "hidden": tiles.get("hidden", []),
+                "channels": clean_channels(load_channels()),
+                "radio": clean_radio(load_radio()),
                 "rows": ROWS,
                 "apps": apps,
                 "games": games,
                 "config": tiles_path(),
+                "configDir": config_dir(),
+                "importDirs": [d for d in import_dirs() if os.path.isdir(d)],
+                "importFiles": [os.path.basename(p) for p in import_candidates()[:5]],
             })
+            return
+
+        if path.endswith("/api/export"):
+            try:
+                paths = write_export()
+            except OSError as exc:
+                self.send(500, {"error": str(exc)})
+                return
+            self.send(200, {"ok": True, "files": paths})
             return
 
         if "/icon/" in path:
@@ -280,8 +655,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send(500, "index.html ontbreekt")
 
     def do_POST(self):
-        if not self.authorized() or not self.path.endswith("/api/save") and \
-                not self.path.endswith("/api/apply") and not self.path.endswith("/api/quit"):
+        allowed = ("/api/save", "/api/apply", "/api/quit", "/api/import")
+        if not self.authorized() or not any(self.path.split("?")[0].endswith(a) for a in allowed):
             self.send(403, {"error": "forbidden"})
             return
         path = self.path.split("?")[0]
@@ -297,24 +672,53 @@ class Handler(BaseHTTPRequestHandler):
                 if not isinstance(rows, list):
                     self.send(400, {"error": "%s ontbreekt" % key})
                     return
-                clean = []
-                for row in rows:
-                    if not isinstance(row, dict):
-                        continue
-                    name = str(row.get("name", "")).strip()[:80]
-                    desktop = str(row.get("desktop", "")).strip()[:200]
-                    if not name or not desktop:
-                        continue
-                    icon = str(row.get("icon", "")).strip()[:200]
-                    clean.append({"name": name, "icon": icon, "desktop": desktop})
-                data[key] = clean
+                data[key] = clean_webapps(rows)
             hidden = payload.get("hidden")
             if isinstance(hidden, list):
                 data["hidden"] = sorted({str(x)[:200] for x in hidden if str(x).strip()})
             elif "hidden" in payload:
                 data.pop("hidden", None)
             write_tiles(data)
-            self.send(200, {"ok": True, "path": tiles_path()})
+            if isinstance(payload.get("channels"), list):
+                write_json("channels.json", clean_channels(payload["channels"]))
+            if isinstance(payload.get("radio"), list):
+                write_json("radio.json", clean_radio(payload["radio"]))
+            self.send(200, {"ok": True, "path": tiles_path(),
+                            "channels": cfg_path("channels.json") if "channels" in payload else "",
+                            "radio": cfg_path("radio.json") if "radio" in payload else ""})
+            return
+
+        if path.endswith("/api/import"):
+            found = import_candidates()
+            if not found:
+                self.send(404, {"error": "no file",
+                                "dirs": [d for d in import_dirs() if os.path.isdir(d)]})
+                return
+            source = found[0]
+            try:
+                with open(source, "r", encoding="utf-8-sig", errors="replace") as handle:
+                    text = handle.read()
+            except OSError as exc:
+                self.send(500, {"error": str(exc)})
+                return
+            try:
+                if source.lower().endswith(".csv"):
+                    payload = payload_from_csv(text)
+                else:
+                    payload = payload_from_json(json.loads(text))
+            except (ValueError, TypeError, AttributeError, csv.Error) as exc:
+                self.send(400, {"error": str(exc), "file": os.path.basename(source)})
+                return
+            if not payload:
+                self.send(400, {"error": "unreadable", "file": os.path.basename(source)})
+                return
+            try:
+                counts, created = apply_import(payload)
+            except OSError as exc:
+                self.send(500, {"error": str(exc)})
+                return
+            self.send(200, {"ok": True, "file": os.path.basename(source),
+                            "counts": counts, "created": created})
             return
 
         if path.endswith("/api/apply"):
